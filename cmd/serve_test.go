@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net"
 	"path/filepath"
 	"reflect"
@@ -10,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/giantswarm/mcp-toolkit/brand"
+	brandmcpgo "github.com/giantswarm/mcp-toolkit/brand/mcpgo"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
@@ -20,7 +21,7 @@ import (
 )
 
 func TestNewMCPServerAdvertisesTheTimescaleIcon(t *testing.T) {
-	srv := newMCPServer("0.0.0", time.Minute)
+	srv := newMCPServer("0.0.0", time.Minute, slog.New(slog.DiscardHandler))
 
 	initReq := []byte(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`)
 	raw, err := json.Marshal(srv.HandleMessage(t.Context(), initReq))
@@ -34,7 +35,7 @@ func TestNewMCPServerAdvertisesTheTimescaleIcon(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := []mcp.Icon{brand.Icon(timescaleLogo)}
+	want := []mcp.Icon{brandmcpgo.Icon(timescaleLogo)}
 	if got := resp.Result.ServerInfo.Icons; !reflect.DeepEqual(got, want) {
 		t.Errorf("ServerInfo.Icons = %+v, want %+v", got, want)
 	}

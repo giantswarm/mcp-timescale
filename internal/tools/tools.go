@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/giantswarm/mcp-toolkit/tooldesc"
+	tooldescmcpgo "github.com/giantswarm/mcp-toolkit/tooldesc/mcpgo"
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpsrv "github.com/mark3labs/mcp-go/server"
 
@@ -116,7 +116,7 @@ func Register(s *mcpsrv.MCPServer, deps Deps) []string {
 // schema that rejects unknown properties.
 func readOnlyTool(name, summary, details string, opts ...mcp.ToolOption) mcp.Tool {
 	base := []mcp.ToolOption{
-		tooldesc.Describe(summary, details),
+		tooldescmcpgo.Describe(summary, details),
 		mcp.WithReadOnlyHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(true),
