@@ -11,13 +11,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/giantswarm/mcp-toolkit/brand"
+	brandmcpgo "github.com/giantswarm/mcp-toolkit/brand/mcpgo"
 	"github.com/giantswarm/mcp-toolkit/health"
 	"github.com/giantswarm/mcp-toolkit/httpx"
-	"github.com/giantswarm/mcp-toolkit/logging"
-	"github.com/giantswarm/mcp-toolkit/middleware/responsecap"
-	"github.com/giantswarm/mcp-toolkit/middleware/timeout"
-	"github.com/giantswarm/mcp-toolkit/tracing"
+	"github.com/giantswarm/mcp-toolkit/telemetry/logging"
+	"github.com/giantswarm/mcp-toolkit/telemetry/tracing"
+	"github.com/giantswarm/mcp-toolkit/toolpolicy"
+	policymcpgo "github.com/giantswarm/mcp-toolkit/toolpolicy/mcpgo"
 	mcpsrv "github.com/mark3labs/mcp-go/server"
 	"github.com/spf13/cobra"
 
@@ -117,7 +117,7 @@ func runServe(cmd *cobra.Command, _ []string) error {
 	localCaller := flagTransport == server.TransportStdio || !cfg.OAuthEnabled
 
 	toolTimeout := max(registry.MaxStatementTimeout()+toolTimeoutSlack, minToolTimeout)
-	mcp := newMCPServer(rootCmd.Version, toolTimeout)
+	mcp := newMCPServer(rootCmd.Version, toolTimeout, logger)
 	names := tools.Register(mcp, tools.Deps{Registry: registry, Log: logger, LocalCaller: localCaller})
 	// The posture line operators grep for (mcp-capi prints the same shape):
 	// read-only unless a database opts into the insert path.
@@ -233,7 +233,7 @@ func runHTTP(ctx context.Context, srv *http.Server, drain time.Duration, label s
 }
 
 // newMCPServer builds the MCP server without its tools.
-func newMCPServer(version string, toolTimeout time.Duration) *mcpsrv.MCPServer {
+func newMCPServer(version string, toolTimeout time.Duration, logger *slog.Logger) *mcpsrv.MCPServer {
 	return mcpsrv.NewMCPServer(
 		serviceName, version,
 		mcpsrv.WithToolCapabilities(false),
@@ -241,8 +241,11 @@ func newMCPServer(version string, toolTimeout time.Duration) *mcpsrv.MCPServer {
 		mcpsrv.WithInstructions(tools.Instructions),
 		mcpsrv.WithStrictInputSchemaDefault(),
 		mcpsrv.WithInputSchemaValidation(),
-		mcpsrv.WithToolHandlerMiddleware(timeout.New(toolTimeout)),
-		mcpsrv.WithToolHandlerMiddleware(responsecap.New(responsecap.Options{})),
-		brand.WithIcon(timescaleLogo),
+		policymcpgo.New(toolpolicy.Options{
+			Timeout:        toolTimeout,
+			MaxResultBytes: 128 << 10,
+			Logger:         logger,
+		}),
+		brandmcpgo.WithIcon(timescaleLogo),
 	)
 }

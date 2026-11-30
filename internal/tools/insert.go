@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/giantswarm/mcp-toolkit/tooldesc"
+	tooldescmcpgo "github.com/giantswarm/mcp-toolkit/tooldesc/mcpgo"
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpsrv "github.com/mark3labs/mcp-go/server"
 
@@ -40,7 +40,7 @@ func registerInsertRow(s *mcpsrv.MCPServer, deps Deps) bool {
 	}
 	sort.Strings(writable)
 	tool := mcp.NewTool(toolInsertRow,
-		tooldesc.Describe("Insert one row into a writable table and commit it: the only write this server offers.",
+		tooldescmcpgo.Describe("Insert one row into a writable table and commit it: the only write this server offers.",
 			"No UPDATE, DELETE or DDL, and only these tables (by database: "+strings.Join(writable, "; ")+"). "+
 				"row maps column names to values; PostgreSQL converts them to the column types (timestamps as RFC 3339 strings, arrays as JSON arrays, "+
 				"json/jsonb columns as JSON values). Columns left out keep their defaults. Runs as a role that may only INSERT into these tables, "+
