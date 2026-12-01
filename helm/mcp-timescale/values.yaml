@@ -348,20 +348,21 @@ extraEnv: []
 # -- Any Secret refs to mount as env vars ({envName, name, key}).
 extraEnvFromSecretRefs: []
 
-# Pod-level security context. Hardened by default.
+# Pod-level security context. Hardened by default. The UID and GID are the
+# image's own user, distroless nonroot (65532).
 podSecurityContext:
   runAsNonRoot: true
-  runAsUser: 65534
-  runAsGroup: 65534
-  fsGroup: 65534
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
   seccompProfile:
     type: RuntimeDefault
 
 # Container-level security context.
 securityContext:
   runAsNonRoot: true
-  runAsUser: 65534
-  runAsGroup: 65534
+  runAsUser: 65532
+  runAsGroup: 65532
   readOnlyRootFilesystem: true
   allowPrivilegeEscalation: false
   capabilities:
