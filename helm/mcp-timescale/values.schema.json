@@ -76,6 +76,7 @@
         },
         "gatewayAPI": {
             "type": "object",
+            "description": "Deprecated: use httpRoute. Values set here apply where httpRoute leaves them empty.",
             "additionalProperties": false,
             "properties": {
                 "backendTrafficPolicy": {
@@ -99,7 +100,8 @@
                     }
                 },
                 "enabled": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "deprecated": true
                 },
                 "httpRoute": {
                     "type": "object",
@@ -143,6 +145,82 @@
         "helm": {
             "type": "object",
             "additionalProperties": true
+        },
+        "httpRoute": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "annotations": {
+                    "type": "object",
+                    "description": "Annotations on the HTTPRoute.",
+                    "additionalProperties": true
+                },
+                "backendTrafficPolicy": {
+                    "type": "object",
+                    "description": "Envoy Gateway BackendTrafficPolicy on the route; 0s disables the request timeout that would otherwise cut long-lived MCP streams.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "annotations": {
+                            "type": "object",
+                            "additionalProperties": true
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "labels": {
+                            "type": "object",
+                            "additionalProperties": true
+                        },
+                        "timeout": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "enabled": {
+                    "type": "boolean",
+                    "description": "Expose the service through a Gateway API HTTPRoute."
+                },
+                "hostnames": {
+                    "type": "array",
+                    "description": "Hostnames matched by the route.",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "labels": {
+                    "type": "object",
+                    "description": "Labels on the HTTPRoute.",
+                    "additionalProperties": true
+                },
+                "parentRefs": {
+                    "type": "array",
+                    "description": "parentRefs of the HTTPRoute (required when enabled).",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "group": {
+                                "type": "string"
+                            },
+                            "kind": {
+                                "type": "string"
+                            },
+                            "name": {
+                                "type": "string"
+                            },
+                            "namespace": {
+                                "type": "string"
+                            },
+                            "port": {
+                                "type": "integer"
+                            },
+                            "sectionName": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
         },
         "image": {
             "type": "object",
@@ -192,6 +270,27 @@
         "managementCluster": {
             "type": "string"
         },
+        "mcp": {
+            "type": "object",
+            "description": "MCP transport settings.",
+            "additionalProperties": false,
+            "properties": {
+                "allowedHosts": {
+                    "type": "array",
+                    "description": "Host header values the server is reached by besides loopback (MCP_ALLOWED_HOSTS). Once set, every request's Host must be listed: name the public host when a proxy in the same pod forwards to a loopback listener and keeps the original Host.",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "allowedOrigins": {
+                    "type": "array",
+                    "description": "Browser origins (scheme://host[:port]) allowed to call the MCP endpoint besides its own (MCP_ALLOWED_ORIGINS).",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "nameOverride": {
             "type": "string"
         },
@@ -221,7 +320,9 @@
             "additionalProperties": false,
             "properties": {
                 "allowInsecureHTTP": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "Deprecated, no effect.",
+                    "deprecated": true
                 },
                 "allowLocalhostRedirectURIs": {
                     "type": "boolean",
@@ -239,10 +340,213 @@
                     "const": false
                 },
                 "audience": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Deprecated, no effect.",
+                    "deprecated": true
+                },
+                "authorizationServer": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "clientIDMetadataDocuments": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "enabled": {
+                                    "type": "boolean",
+                                    "description": "Client ID Metadata Documents (OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS)."
+                                }
+                            }
+                        },
+                        "dynamicClientRegistration": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "enabled": {
+                                    "type": "boolean",
+                                    "description": "Dynamic Client Registration (OAUTH_ENABLE_DYNAMIC_CLIENT_REGISTRATION)."
+                                },
+                                "initialAccessToken": {
+                                    "type": "object",
+                                    "description": "Initial access token required to register (OAUTH_INITIAL_ACCESS_TOKEN_FILE).",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "secretKeyRef": {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "key": {
+                                                    "type": "string"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                "trustedRedirectSchemes": {
+                                    "type": "array",
+                                    "description": "URI schemes accepted at public client registration without a registration access token, e.g. cursor, vscode (OAUTH_TRUSTED_REDIRECT_SCHEMES).",
+                                    "items": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        },
+                        "enabled": {
+                            "type": "boolean",
+                            "description": "Run the /oauth/* endpoints. false accepts only trustedIssuers tokens (OAUTH_ENABLE_AUTHORIZATION_SERVER=false)."
+                        },
+                        "issuer": {
+                            "type": "string",
+                            "description": "This server's issuer, its own /oauth/* base (OAUTH_ISSUER). Defaults to https://<fullname>.<global.domain>."
+                        },
+                        "sessionIDHMACKey": {
+                            "type": "object",
+                            "description": "32-byte HMAC key for derived session IDs (OAUTH_SESSION_ID_HMAC_KEY); unset, mcp-oauth derives them with SHA-256.",
+                            "additionalProperties": false,
+                            "properties": {
+                                "secretKeyRef": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "key": {
+                                            "type": "string"
+                                        },
+                                        "name": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "storage": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "type": {
+                                    "type": "string",
+                                    "description": "OAuth state store. memory: per-pod, lost on restart, not shared across replicas, sufficient when clients arrive with forwarded tokens. valkey: required for more than one replica with interactive logins.",
+                                    "enum": [
+                                        "memory",
+                                        "valkey"
+                                    ]
+                                },
+                                "encryptionKey": {
+                                    "type": "object",
+                                    "description": "32-byte AES-GCM key encrypting tokens at rest (OAUTH_ENCRYPTION_KEY), base64 or hex. Unset, tokens are stored in plaintext.",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "secretKeyRef": {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "key": {
+                                                    "type": "string"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                "valkey": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "address": {
+                                            "type": "string",
+                                            "description": "Valkey address (OAUTH_VALKEY_ADDR)."
+                                        },
+                                        "passwordSecretRef": {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "key": {
+                                                    "type": "string"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        },
+                                        "tls": {
+                                            "type": "boolean",
+                                            "description": "TLS to Valkey (OAUTH_VALKEY_TLS)."
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "upstream": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "type": {
+                                    "type": "string",
+                                    "description": "Provider people sign in with; defaults to global.identity.type, then dex.",
+                                    "enum": [
+                                        "",
+                                        "dex",
+                                        "google",
+                                        "github"
+                                    ]
+                                },
+                                "certificateAuthority": {
+                                    "type": "object",
+                                    "description": "CA bundle for the provider (OAUTH_DEX_CA_FILE).",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "secretKeyRef": {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "key": {
+                                                    "type": "string"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                "client": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "id": {
+                                            "type": "string",
+                                            "description": "Client ID at the provider; defaults to global.identity.clientId."
+                                        },
+                                        "secretKeyRef": {
+                                            "type": "object",
+                                            "description": "Secret holding the client secret; defaults to global.identity.existingSecret, key <type>-client-secret.",
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "key": {
+                                                    "type": "string"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                "issuer": {
+                                    "type": "string",
+                                    "description": "Dex issuer (OAUTH_DEX_ISSUER_URL); defaults to global.identity.issuerUrl."
+                                }
+                            }
+                        }
+                    }
                 },
                 "dex": {
                     "type": "object",
+                    "description": "Deprecated: use authorizationServer.upstream.issuer and authorizationServer.upstream.client.",
                     "additionalProperties": false,
                     "properties": {
                         "clientIDSecretRef": {
@@ -279,6 +583,7 @@
                 },
                 "encryptionKeySecretRef": {
                     "type": "object",
+                    "description": "Deprecated: use authorizationServer.storage.encryptionKey.",
                     "additionalProperties": false,
                     "properties": {
                         "key": {
@@ -290,19 +595,155 @@
                     }
                 },
                 "issuerURL": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Deprecated: use authorizationServer.issuer.",
+                    "deprecated": true
                 },
                 "provider": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Deprecated: use authorizationServer.upstream.type.",
+                    "deprecated": true,
+                    "enum": [
+                        "",
+                        "dex",
+                        "google",
+                        "github"
+                    ]
+                },
+                "resourceServer": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "additionalResources": {
+                            "type": "array",
+                            "description": "Further protected resources (OAUTH_ADDITIONAL_RESOURCES).",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "authorizationServers": {
+                            "type": "array",
+                            "description": "Authorization servers advertised in the protected resource metadata (OAUTH_AUTHORIZATION_SERVERS). Required with authorizationServer.enabled false.",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "requireResourceAccessTokens": {
+                            "type": "boolean",
+                            "description": "Accept only access tokens issued for this resource (OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS)."
+                        },
+                        "resource": {
+                            "type": "string",
+                            "description": "Protected resource identifier (OAUTH_RESOURCE); defaults to the issuer."
+                        },
+                        "trustedIssuers": {
+                            "type": "array",
+                            "description": "Issuers whose JWTs /mcp accepts besides this server's own tokens (OAUTH_TRUSTED_ISSUERS). certificateAuthority mounts a CA for the JWKS.",
+                            "items": {
+                                "type": "object",
+                                "required": [
+                                    "issuer",
+                                    "jwksURI",
+                                    "audiences"
+                                ],
+                                "additionalProperties": false,
+                                "properties": {
+                                    "acceptedTypHeaders": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "allowPrivateIPJWKSHosts": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "allowedClaims": {
+                                        "type": "object",
+                                        "additionalProperties": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "audiences": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        },
+                                        "minItems": 1
+                                    },
+                                    "certificateAuthority": {
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "configMapKeyRef": {
+                                                "type": "object",
+                                                "required": [
+                                                    "name",
+                                                    "key"
+                                                ],
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "key": {
+                                                        "type": "string"
+                                                    },
+                                                    "name": {
+                                                        "type": "string"
+                                                    }
+                                                }
+                                            },
+                                            "secretKeyRef": {
+                                                "type": "object",
+                                                "required": [
+                                                    "name",
+                                                    "key"
+                                                ],
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "key": {
+                                                        "type": "string"
+                                                    },
+                                                    "name": {
+                                                        "type": "string"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "issuer": {
+                                        "type": "string"
+                                    },
+                                    "jwksURI": {
+                                        "type": "string"
+                                    },
+                                    "openIDProvider": {
+                                        "type": "boolean"
+                                    },
+                                    "subjectClaim": {
+                                        "type": "string",
+                                        "enum": [
+                                            "",
+                                            "sub",
+                                            "email"
+                                        ]
+                                    }
+                                }
+                            }
+                        }
+                    }
                 },
                 "scopes": {
                     "type": "array",
+                    "description": "Deprecated, no effect.",
+                    "deprecated": true,
                     "items": {
                         "type": "string"
                     }
                 },
                 "sessionIDHMACKeySecretRef": {
                     "type": "object",
+                    "description": "Deprecated: use authorizationServer.sessionIDHMACKey.",
                     "additionalProperties": false,
                     "properties": {
                         "key": {
@@ -315,28 +756,98 @@
                 },
                 "trustedAudiences": {
                     "type": "array",
-                    "description": "Trusted audiences for SSO token forwarding (RFC 8693): the Dex client IDs whose ID tokens muster forwards (auth.mode forward). Each entry must match [a-zA-Z0-9_-]{1,256}."
+                    "description": "Deprecated: use resourceServer.trustedIssuers. The Dex client IDs whose ID tokens are accepted when forwarded (OAUTH_TRUSTED_AUDIENCES).",
+                    "deprecated": true,
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "trustedRedirectSchemes": {
-                    "type": "array"
+                    "type": "array",
+                    "description": "Deprecated: use authorizationServer.dynamicClientRegistration.trustedRedirectSchemes.",
+                    "deprecated": true,
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "observability": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "metrics": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "enabled": {
+                            "type": "boolean",
+                            "description": "Serve Prometheus metrics on GET /metrics of the metrics port, including mcp_server_operation_duration_seconds per tool. Off, OTEL_METRICS_EXPORTER=none."
+                        },
+                        "port": {
+                            "type": "integer",
+                            "description": "Port of the metrics listener, apart from the MCP port so a route or the OAuth guard never covers it."
+                        }
+                    }
+                },
+                "otel": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "endpoint": {
+                            "type": "string",
+                            "description": "OTLP endpoint traces are exported to. Empty exports nothing."
+                        },
+                        "headers": {
+                            "type": "string",
+                            "description": "OTLP headers (OTEL_EXPORTER_OTLP_HEADERS)."
+                        },
+                        "protocol": {
+                            "type": "string",
+                            "description": "OTLP protocol.",
+                            "enum": [
+                                "grpc",
+                                "http/protobuf"
+                            ]
+                        },
+                        "resourceAttributes": {
+                            "type": "string",
+                            "description": "Extra resource attributes, comma-separated key=value."
+                        },
+                        "sampler": {
+                            "type": "string",
+                            "description": "Trace sampler (OTEL_TRACES_SAMPLER)."
+                        },
+                        "samplerArg": {
+                            "type": "string",
+                            "description": "Sampler argument (OTEL_TRACES_SAMPLER_ARG)."
+                        }
+                    }
                 }
             }
         },
         "otel": {
             "type": "object",
+            "description": "Deprecated: use observability.otel. With observability.otel.endpoint empty, an endpoint set here exports with this protocol and no sampler.",
             "additionalProperties": false,
             "properties": {
                 "endpoint": {
-                    "type": "string"
+                    "type": "string",
+                    "deprecated": true
                 },
                 "protocol": {
-                    "type": "string"
+                    "type": "string",
+                    "deprecated": true,
+                    "enum": [
+                        "grpc",
+                        "http/protobuf"
+                    ]
                 }
             }
         },
         "podDisruptionBudget": {
             "type": "object",
-            "description": "PodDisruptionBudget. Off by default because replicas is 1 (minAvailable 1 would block node drains); enable together with replicas >= 2.",
+            "description": "PodDisruptionBudget. Off by default because replicaCount is 1 (minAvailable 1 would block node drains); enable together with replicaCount >= 2.",
             "additionalProperties": false,
             "properties": {
                 "enabled": {
@@ -377,9 +888,17 @@
         "provider": {
             "type": "string"
         },
-        "replicas": {
+        "replicaCount": {
             "type": "integer",
-            "description": "Replica count. One is enough with forwarded tokens (no OAuth state is shared); for more than one replica with interactive logins set storage.kind to valkey."
+            "description": "Replica count. One is enough with forwarded tokens (no OAuth state is shared); for more than one replica with interactive logins set oauth.authorizationServer.storage.type to valkey."
+        },
+        "replicas": {
+            "type": [
+                "integer",
+                "null"
+            ],
+            "description": "Deprecated: use replicaCount. When set, it overrides replicaCount.",
+            "deprecated": true
         },
         "resources": {
             "type": "object",
@@ -453,7 +972,12 @@
                     "type": "string"
                 },
                 "metricsPort": {
-                    "type": "integer"
+                    "type": [
+                        "integer",
+                        "null"
+                    ],
+                    "description": "Deprecated: use observability.metrics.port. When set, it overrides observability.metrics.port.",
+                    "deprecated": true
                 },
                 "port": {
                     "type": "integer"
@@ -485,7 +1009,8 @@
             "additionalProperties": false,
             "properties": {
                 "enabled": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "Render a ServiceMonitor for the metrics port; also needs observability.metrics.enabled."
                 },
                 "interval": {
                     "type": "string"
@@ -501,11 +1026,17 @@
         },
         "storage": {
             "type": "object",
+            "description": "Deprecated: use oauth.authorizationServer.storage. A kind, address, password or tls set here overrides the new key.",
             "additionalProperties": false,
             "properties": {
                 "kind": {
                     "type": "string",
-                    "description": "OAuth state store. memory: per-pod, lost on restart, not shared across replicas — sufficient when clients arrive with forwarded tokens (muster). valkey: required for replicas > 1 with interactive logins."
+                    "deprecated": true,
+                    "enum": [
+                        "",
+                        "memory",
+                        "valkey"
+                    ]
                 },
                 "valkey": {
                     "type": "object",
@@ -527,7 +1058,10 @@
                             }
                         },
                         "tls": {
-                            "type": "boolean"
+                            "type": [
+                                "boolean",
+                                "null"
+                            ]
                         }
                     }
                 }

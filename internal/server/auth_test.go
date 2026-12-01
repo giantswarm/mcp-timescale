@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/giantswarm/mcp-toolkit/httpx"
+
 	oauth "github.com/giantswarm/mcp-oauth"
 	"github.com/giantswarm/mcp-oauth/handler"
 	"github.com/giantswarm/mcp-oauth/providers/mock"
@@ -127,7 +129,11 @@ func newForwardedTokenServer(t *testing.T) (*client.Client, *bytes.Buffer) {
 	m := mcpsrv.NewMCPServer("test", "0", mcpsrv.WithToolCapabilities(false), mcpsrv.WithStrictInputSchemaDefault())
 	tools.Register(m, tools.Deps{Registry: reg, Log: logger})
 
-	ts := httptest.NewServer(server.BuildMCPMux(server.TransportStreamableHTTP, m, auth))
+	handler, err := server.BuildMCPMux(server.TransportStreamableHTTP, m, auth, httpx.OriginPolicy{})
+	if err != nil {
+		t.Fatalf("BuildMCPMux: %v", err)
+	}
+	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)
 
 	cli, err := client.NewStreamableHttpClient(ts.URL+"/mcp", transport.WithHTTPHeaders(map[string]string{"Authorization": "Bearer " + token}))

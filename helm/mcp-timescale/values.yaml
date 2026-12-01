@@ -14,8 +14,10 @@ image:
 
 # -- Replica count. One is enough with forwarded tokens (no OAuth state is
 # shared); for more than one replica with interactive logins set
-# storage.kind to valkey.
-replicas: 1
+# oauth.authorizationServer.storage.type to valkey.
+replicaCount: 1
+# -- Deprecated: use replicaCount. When set, it overrides replicaCount.
+replicas: null  # @schema type: [integer, null]; deprecated: true
 
 # -- Container resources. requests and limits take any resource name, so a
 # cluster policy that wants ephemeral-storage on pods with an emptyDir (the
@@ -32,7 +34,9 @@ resources:
 service:
   type: ClusterIP
   port: 8080
-  metricsPort: 9091
+  # -- Deprecated: use observability.metrics.port. When set, it overrides
+  # observability.metrics.port.
+  metricsPort: null  # @schema type: [integer, null]; deprecated: true
 
 ingress:
   enabled: false
@@ -77,28 +81,115 @@ databases: []
 #       secretRef:
 #         name: timescaledb-annotation-writer.timescale-demo.credentials.postgresql.acid.zalan.do
 
-# OAuth gates the /mcp endpoint. Disable only for stdio-only deployments.
-# Every knob below maps to an OAUTH_* env var consumed by mcp-oauth's
-# oauthconfig package — see https://pkg.go.dev/github.com/giantswarm/mcp-oauth/oauthconfig.
+# -- MCP transport settings.
+mcp:
+  # -- Host header values the server is reached by besides loopback
+  # (MCP_ALLOWED_HOSTS). Once set, every request's Host must be listed: name
+  # the public host when a proxy in the same pod forwards to a loopback
+  # listener and keeps the original Host.
+  allowedHosts: []  # @schema item: string
+  # -- Browser origins (scheme://host[:port]) allowed to call the MCP
+  # endpoint besides its own (MCP_ALLOWED_ORIGINS).
+  allowedOrigins: []  # @schema item: string
+
+# OAuth gates the /mcp endpoint, in mcp-oauth's values layout: the resource
+# server (the tokens /mcp accepts) and the authorization server (the
+# /oauth/* endpoints this server runs). Each value maps to an OAUTH_*
+# variable of mcp-oauth's oauthconfig.SettingsFromEnv. Defaults come from
+# global.identity, the platform's sign-in, where noted.
 oauth:
   enabled: true
-  # Identity provider. dex | google | github. Template ships dex; switching
-  # to google/github also requires populating the matching values block
-  # below (not provided by default — add it inline if needed).
-  provider: dex
-  # OAuth issuer for THIS server (its own /oauth/* endpoints). Loopback
-  # values (http://localhost, http://127.0.0.1, http://[::1]) are accepted
-  # without setting allowInsecureHTTP — see RFC 8252 §7.3.
-  issuerURL: ""
-  audience: "mcp-timescale"
-  scopes:
-    - openid
-    - email
-    - groups
-  # When true, pre-flights with http:// issuers other than the loopback
-  # exception above. Off by default; flip only for a private-network test
-  # rig you control end-to-end.
-  allowInsecureHTTP: false
+  resourceServer:
+    # -- Protected resource identifier (OAUTH_RESOURCE); defaults to the issuer.
+    resource: ""
+    # -- Further protected resources (OAUTH_ADDITIONAL_RESOURCES).
+    additionalResources: []  # @schema item: string
+    # -- Authorization servers advertised in the protected resource metadata
+    # (OAUTH_AUTHORIZATION_SERVERS). Required with authorizationServer.enabled false.
+    authorizationServers: []  # @schema item: string
+    # -- Issuers whose JWTs /mcp accepts besides this server's own tokens
+    # (OAUTH_TRUSTED_ISSUERS). certificateAuthority mounts a CA for the JWKS.
+    trustedIssuers: []  # @schema item: object ; itemRequired: [issuer, jwksURI, audiences] ; itemProperties: {issuer: {type: string}, jwksURI: {type: string}, audiences: {type: array, minItems: 1, items: {type: string}}, subjectClaim: {type: string, enum: ['', sub, email]}, acceptedTypHeaders: {type: array, items: {type: string}}, allowedClaims: {type: object, additionalProperties: {type: string}}, allowPrivateIPJWKSHosts: {type: array, items: {type: string}}, openIDProvider: {type: boolean}, certificateAuthority: {type: object, additionalProperties: false, properties: {secretKeyRef: {type: object, additionalProperties: false, required: [name, key], properties: {name: {type: string}, key: {type: string}}}, configMapKeyRef: {type: object, additionalProperties: false, required: [name, key], properties: {name: {type: string}, key: {type: string}}}}}}
+    # -- Accept only access tokens issued for this resource
+    # (OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS).
+    requireResourceAccessTokens: false
+  authorizationServer:
+    # -- Run the /oauth/* endpoints. false accepts only trustedIssuers tokens
+    # (OAUTH_ENABLE_AUTHORIZATION_SERVER=false).
+    enabled: true
+    # -- This server's issuer, its own /oauth/* base (OAUTH_ISSUER). Defaults
+    # to https://<fullname>.<global.domain>.
+    issuer: ""
+    upstream:
+      # -- Provider people sign in with; defaults to global.identity.type, then dex.
+      type: ""  # @schema enum: ["", dex, google, github]
+      # -- Dex issuer (OAUTH_DEX_ISSUER_URL); defaults to global.identity.issuerUrl.
+      issuer: ""
+      client:
+        # -- Client ID at the provider; defaults to global.identity.clientId.
+        id: ""
+        # -- Secret holding the client secret; defaults to
+        # global.identity.existingSecret, key <type>-client-secret.
+        secretKeyRef:
+          name: ""
+          key: client-secret
+      # -- CA bundle for the provider (OAUTH_DEX_CA_FILE).
+      certificateAuthority:
+        secretKeyRef:
+          name: ""
+          key: ca.crt
+    dynamicClientRegistration:
+      # -- Dynamic Client Registration (OAUTH_ENABLE_DYNAMIC_CLIENT_REGISTRATION).
+      enabled: true
+      # -- Initial access token required to register (OAUTH_INITIAL_ACCESS_TOKEN_FILE).
+      initialAccessToken:
+        secretKeyRef:
+          name: ""
+          key: token
+      # -- URI schemes accepted at public client registration without a
+      # registration access token, e.g. cursor, vscode
+      # (OAUTH_TRUSTED_REDIRECT_SCHEMES).
+      trustedRedirectSchemes: []  # @schema item: string
+    clientIDMetadataDocuments:
+      # -- Client ID Metadata Documents
+      # (OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS).
+      enabled: true
+    # -- 32-byte HMAC key for derived session IDs (OAUTH_SESSION_ID_HMAC_KEY);
+    # unset, mcp-oauth derives them with SHA-256.
+    sessionIDHMACKey:
+      secretKeyRef:
+        name: ""
+        key: session-id-hmac-key
+    storage:
+      # -- OAuth state store. memory: per-pod, lost on restart, not shared
+      # across replicas, sufficient when clients arrive with forwarded tokens.
+      # valkey: required for more than one replica with interactive logins.
+      type: memory  # @schema enum: [memory, valkey]
+      valkey:
+        # -- Valkey address (OAUTH_VALKEY_ADDR).
+        address: ""
+        passwordSecretRef:
+          name: ""
+          key: password
+        # -- TLS to Valkey (OAUTH_VALKEY_TLS).
+        tls: true
+      # -- 32-byte AES-GCM key encrypting tokens at rest
+      # (OAUTH_ENCRYPTION_KEY), base64 or hex. Unset, tokens are stored in
+      # plaintext.
+      encryptionKey:
+        secretKeyRef:
+          name: ""
+          key: encryption-key
+  # -- Deprecated: use authorizationServer.upstream.type.
+  provider: ""  # @schema deprecated: true; enum: ["", dex, google, github]
+  # -- Deprecated: use authorizationServer.issuer.
+  issuerURL: ""  # @schema deprecated: true
+  # -- Deprecated, no effect.
+  audience: ""  # @schema deprecated: true
+  # -- Deprecated, no effect.
+  scopes: []  # @schema deprecated: true; item: string
+  # -- Deprecated, no effect.
+  allowInsecureHTTP: false  # @schema deprecated: true
   # -- Deprecated and ignored. Native-app loopback redirect URIs are always
   # accepted on any port (RFC 8252 section 7.3). Non-loopback redirect URIs
   # require HTTPS unless an explicit redirect policy permits HTTP.
@@ -110,8 +201,8 @@ oauth:
   # -- Obsolete; true is rejected. The false compatibility value is scheduled for removal in v0.9.0
   # or on 2027-02-17, whichever comes first.
   allowPrivateURLs: false  # @schema deprecated: true; const: false
-  # Dex provider config. The redirect URL is auto-derived from issuerURL
-  # ("${issuerURL}/oauth/callback").
+  # -- Deprecated: use authorizationServer.upstream.issuer and
+  # authorizationServer.upstream.client.
   dex:
     issuerURL: ""
     clientIDSecretRef:
@@ -120,57 +211,70 @@ oauth:
     clientSecretSecretRef:
       name: ""
       key: client-secret
-  # -- Trusted audiences for SSO token forwarding (RFC 8693): the Dex client
-  # IDs whose ID tokens muster forwards (auth.mode forward). Each entry must
-  # match [a-zA-Z0-9_-]{1,256}.
-  trustedAudiences: []
-  # URI schemes accepted during public client registration without a
-  # registration access token (e.g., cursor, vscode).
-  trustedRedirectSchemes: []
-  # Optional 32-byte AES-GCM key for encrypting tokens at rest. Accepts
-  # base64 (canonical) or hex. When unset, tokens are stored in plaintext.
+  # -- Deprecated: use resourceServer.trustedIssuers. The Dex client IDs whose
+  # ID tokens are accepted when forwarded (OAUTH_TRUSTED_AUDIENCES).
+  trustedAudiences: []  # @schema deprecated: true; item: string
+  # -- Deprecated: use authorizationServer.dynamicClientRegistration.trustedRedirectSchemes.
+  trustedRedirectSchemes: []  # @schema deprecated: true; item: string
+  # -- Deprecated: use authorizationServer.storage.encryptionKey.
   encryptionKeySecretRef:
     name: ""
     key: encryption-key
-  # Optional 32-byte HMAC key for derived session IDs. When unset,
-  # mcp-oauth falls back to SHA-256 derivation.
+  # -- Deprecated: use authorizationServer.sessionIDHMACKey.
   sessionIDHMACKeySecretRef:
     name: ""
     key: session-id-hmac-key
 
+# -- Deprecated: use oauth.authorizationServer.storage. A kind, address,
+# password or tls set here overrides the new key.
 storage:
-  # -- OAuth state store. memory: per-pod, lost on restart, not shared across
-  # replicas — sufficient when clients arrive with forwarded tokens (muster).
-  # valkey: required for replicas > 1 with interactive logins.
-  kind: memory
+  kind: ""  # @schema deprecated: true; enum: ["", memory, valkey]
   valkey:
     address: ""
     passwordSecretRef:
       name: ""
       key: password
-    tls: true
+    tls: null  # @schema type: [boolean, null]
 
-# Gateway API HTTPRoute for the public hostname (Envoy Gateway). The route
-# forwards / so /mcp, /oauth/* and /.well-known/* share the Service.
-gatewayAPI:
+# Gateway API HTTPRoute for the public hostname. The route forwards / so
+# /mcp, /oauth/* and /.well-known/* share the Service.
+httpRoute:
+  # -- Expose the service through a Gateway API HTTPRoute.
   enabled: false
-  httpRoute:
-    # Required when enabled, e.g.
-    #   - name: giantswarm-default
-    #     namespace: envoy-gateway-system
-    parentRefs: []
-    hostnames: []
-    labels: {}  # @schema additionalProperties: true
-    annotations: {}  # @schema additionalProperties: true
+  # -- parentRefs of the HTTPRoute (required when enabled).
+  parentRefs: []  # @schema item: object ; itemProperties: {name: {type: string}, namespace: {type: string}, sectionName: {type: string}, kind: {type: string}, group: {type: string}, port: {type: integer}}
+  # -- Hostnames matched by the route.
+  hostnames: []  # @schema item: string
+  # -- Annotations on the HTTPRoute.
+  annotations: {}  # @schema additionalProperties: true
+  # -- Labels on the HTTPRoute.
+  labels: {}  # @schema additionalProperties: true
+  # -- Envoy Gateway BackendTrafficPolicy on the route; 0s disables the
+  # request timeout that would otherwise cut long-lived MCP streams.
   backendTrafficPolicy:
-    # Envoy Gateway BackendTrafficPolicy; 0s disables the request timeout
-    # that would otherwise cut long-lived MCP streams.
     enabled: false
     timeout: "0s"
     labels: {}  # @schema additionalProperties: true
     annotations: {}  # @schema additionalProperties: true
 
+# -- Deprecated: use httpRoute. Values set here apply where httpRoute leaves
+# them empty.
+gatewayAPI:
+  enabled: false  # @schema deprecated: true
+  httpRoute:
+    parentRefs: []
+    hostnames: []
+    labels: {}  # @schema additionalProperties: true
+    annotations: {}  # @schema additionalProperties: true
+  backendTrafficPolicy:
+    enabled: false
+    timeout: ""
+    labels: {}  # @schema additionalProperties: true
+    annotations: {}  # @schema additionalProperties: true
+
 serviceMonitor:
+  # -- Render a ServiceMonitor for the metrics port; also needs
+  # observability.metrics.enabled.
   enabled: true
   interval: 30s
   scrapeTimeout: 10s
@@ -198,8 +302,8 @@ networkPolicy:
   allowPublicHTTPS: true
   egressAllowlist: []
 
-# -- PodDisruptionBudget. Off by default because replicas is 1 (minAvailable
-# 1 would block node drains); enable together with replicas >= 2.
+# -- PodDisruptionBudget. Off by default because replicaCount is 1 (minAvailable
+# 1 would block node drains); enable together with replicaCount >= 2.
 podDisruptionBudget:
   enabled: false
   minAvailable: 1
@@ -210,10 +314,34 @@ autoscaling:
   maxReplicas: 6
   targetCPUUtilizationPercentage: 70
 
-# OTEL endpoint. Empty disables tracing entirely.
+observability:
+  otel:
+    # -- OTLP endpoint traces are exported to. Empty exports nothing.
+    endpoint: ""
+    # -- OTLP protocol.
+    protocol: grpc  # @schema enum: [grpc, http/protobuf]
+    # -- OTLP headers (OTEL_EXPORTER_OTLP_HEADERS).
+    headers: ""
+    # -- Extra resource attributes, comma-separated key=value.
+    resourceAttributes: ""
+    # -- Trace sampler (OTEL_TRACES_SAMPLER).
+    sampler: parentbased_traceidratio
+    # -- Sampler argument (OTEL_TRACES_SAMPLER_ARG).
+    samplerArg: "0.1"
+  metrics:
+    # -- Serve Prometheus metrics on GET /metrics of the metrics port,
+    # including mcp_server_operation_duration_seconds per tool. Off,
+    # OTEL_METRICS_EXPORTER=none.
+    enabled: true
+    # -- Port of the metrics listener, apart from the MCP port so a route or
+    # the OAuth guard never covers it.
+    port: 9091
+
+# -- Deprecated: use observability.otel. With observability.otel.endpoint
+# empty, an endpoint set here exports with this protocol and no sampler.
 otel:
-  endpoint: ""
-  protocol: http/protobuf  # or grpc
+  endpoint: ""  # @schema deprecated: true
+  protocol: http/protobuf  # @schema deprecated: true; enum: [grpc, http/protobuf]
 
 # -- Any additional non-secret env vars.
 extraEnv: []

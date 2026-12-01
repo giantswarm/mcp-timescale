@@ -1,6 +1,10 @@
 {{- if .Values.oauth.allowPrivateURLs -}}
 {{- fail "oauth.allowPrivateURLs=true is obsolete; remove it; Dex discovery and the issuer host's JWKS need no setting" -}}
 {{- end -}}
+{{- $oauth := include "mcp-timescale.oauth" . | fromJson -}}
+{{- $otel := include "mcp-timescale.otel" . | fromJson -}}
+{{- $rs := .Values.oauth.resourceServer -}}
+{{- $as := .Values.oauth.authorizationServer -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -9,22 +13,66 @@ metadata:
 data:
   MCP_TRANSPORT: streamable-http
   MCP_ADDR: ":8080"
+  {{- if .Values.observability.metrics.enabled }}
   OTEL_METRICS_EXPORTER: prometheus
   OTEL_EXPORTER_PROMETHEUS_HOST: "0.0.0.0"
-  OTEL_EXPORTER_PROMETHEUS_PORT: {{ .Values.service.metricsPort | quote }}
+  OTEL_EXPORTER_PROMETHEUS_PORT: {{ include "mcp-timescale.metricsPort" . | quote }}
+  {{- else }}
+  OTEL_METRICS_EXPORTER: none
+  {{- end }}
   LOG_FORMAT: json
   MCP_TIMESCALE_DATABASES_FILE: /etc/mcp-timescale/config/databases.yaml
+  {{- with .Values.mcp.allowedHosts }}
+  MCP_ALLOWED_HOSTS: {{ join "," . | quote }}
+  {{- end }}
+  {{- with .Values.mcp.allowedOrigins }}
+  MCP_ALLOWED_ORIGINS: {{ join "," . | quote }}
+  {{- end }}
   {{- if .Values.oauth.enabled }}
   OAUTH_ENABLED: "true"
-  OAUTH_PROVIDER: {{ .Values.oauth.provider | quote }}
-  OAUTH_ISSUER: {{ .Values.oauth.issuerURL | quote }}
-  OAUTH_DEX_ISSUER_URL: {{ .Values.oauth.dex.issuerURL | quote }}
-  OAUTH_STORAGE_BACKEND: {{ .Values.storage.kind | quote }}
+  {{- if $oauth.authorizationServer }}
+  OAUTH_PROVIDER: {{ $oauth.provider | quote }}
+  {{- end }}
+  OAUTH_ISSUER: {{ $oauth.issuer | quote }}
+  {{- if $oauth.authorizationServer }}
+  OAUTH_DEX_ISSUER_URL: {{ $oauth.upstreamIssuer | quote }}
+  {{- with $oauth.upstreamCA }}
+  OAUTH_DEX_CA_FILE: {{ printf "%s/%s" .dir .key | quote }}
+  {{- end }}
+  {{- end }}
+  OAUTH_STORAGE_BACKEND: {{ $oauth.storage | quote }}
+  {{- with $rs.resource }}
+  OAUTH_RESOURCE: {{ . | quote }}
+  {{- end }}
+  {{- with $rs.additionalResources }}
+  OAUTH_ADDITIONAL_RESOURCES: {{ $resources := list }}{{ range . }}{{ $resources = append $resources (dict "resource" .) }}{{ end }}{{ toJson $resources | quote }}
+  {{- end }}
+  {{- with $rs.authorizationServers }}
+  OAUTH_AUTHORIZATION_SERVERS: {{ join "," . | quote }}
+  {{- end }}
+  {{- with $oauth.trustedIssuers }}
+  OAUTH_TRUSTED_ISSUERS: {{ toJson . | quote }}
+  {{- end }}
+  {{- if $rs.requireResourceAccessTokens }}
+  OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS: "true"
+  {{- end }}
+  {{- if not $oauth.authorizationServer }}
+  OAUTH_ENABLE_AUTHORIZATION_SERVER: "false"
+  {{- end }}
+  {{- if not $as.dynamicClientRegistration.enabled }}
+  OAUTH_ENABLE_DYNAMIC_CLIENT_REGISTRATION: "false"
+  {{- end }}
+  {{- with $oauth.initialAccessToken }}
+  OAUTH_INITIAL_ACCESS_TOKEN_FILE: {{ printf "%s/%s" .dir .key | quote }}
+  {{- end }}
+  {{- if not $as.clientIDMetadataDocuments.enabled }}
+  OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS: "false"
+  {{- end }}
   {{- if .Values.oauth.trustedAudiences }}
   OAUTH_TRUSTED_AUDIENCES: {{ join "," .Values.oauth.trustedAudiences | quote }}
   {{- end }}
-  {{- if .Values.oauth.trustedRedirectSchemes }}
-  OAUTH_TRUSTED_REDIRECT_SCHEMES: {{ join "," .Values.oauth.trustedRedirectSchemes | quote }}
+  {{- if $oauth.redirectSchemes }}
+  OAUTH_TRUSTED_REDIRECT_SCHEMES: {{ join "," $oauth.redirectSchemes | quote }}
   {{- end }}
   {{- if .Values.oauth.allowPrivateIPJWKS }}
   OAUTH_ALLOW_PRIVATE_IP_JWKS: "true"
@@ -32,11 +80,22 @@ data:
   {{- else }}
   OAUTH_ENABLED: "false"
   {{- end }}
-  {{- if eq .Values.storage.kind "valkey" }}
-  OAUTH_VALKEY_ADDR: {{ .Values.storage.valkey.address | quote }}
-  OAUTH_VALKEY_TLS: {{ .Values.storage.valkey.tls | quote }}
+  {{- if eq $oauth.storage "valkey" }}
+  OAUTH_VALKEY_ADDR: {{ $oauth.valkey.address | quote }}
+  OAUTH_VALKEY_TLS: {{ $oauth.valkey.tls | quote }}
   {{- end }}
-  {{- if .Values.otel.endpoint }}
-  OTEL_EXPORTER_OTLP_ENDPOINT: {{ .Values.otel.endpoint | quote }}
-  OTEL_EXPORTER_OTLP_PROTOCOL: {{ .Values.otel.protocol | quote }}
+  {{- if $otel.endpoint }}
+  OTEL_EXPORTER_OTLP_ENDPOINT: {{ $otel.endpoint | quote }}
+  OTEL_EXPORTER_OTLP_PROTOCOL: {{ $otel.protocol | default "grpc" | quote }}
+  {{- if $otel.full }}
+  {{- with $otel.headers }}
+  OTEL_EXPORTER_OTLP_HEADERS: {{ . | quote }}
+  {{- end }}
+  {{- with $otel.sampler }}
+  OTEL_TRACES_SAMPLER: {{ . | quote }}
+  {{- end }}
+  {{- with $otel.samplerArg }}
+  OTEL_TRACES_SAMPLER_ARG: {{ . | quote }}
+  {{- end }}
+  {{- end }}
   {{- end }}

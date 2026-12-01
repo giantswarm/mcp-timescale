@@ -26,10 +26,15 @@ const MaxBodyBytes = 1 << 20
 // at MaxBodyBytes, and the MCP endpoints refuse cross-origin browser requests
 // (httpx.ProtectOrigin, the specification's DNS rebinding protection). The
 // streamable-HTTP endpoint is stateless: every request stands alone, so any
-// replica can answer it. transport must be SSE or streamable-HTTP — stdio
-// servers do not have an HTTP mux.
-func BuildMCPMux(transport string, mcp *mcpsrv.MCPServer, auth *Auth) http.Handler {
+// replica can answer it. origins (httpx.OriginPolicyFromEnv) names the hosts a
+// proxy forwards and the browser origins to trust; its hosts also go to
+// mcp-go's own DNS rebinding check. transport must be SSE or streamable-HTTP —
+// stdio servers do not have an HTTP mux.
+func BuildMCPMux(transport string, mcp *mcpsrv.MCPServer, auth *Auth, origins httpx.OriginPolicy) (http.Handler, error) {
 	mux := http.NewServeMux()
+	protect := func(h http.Handler) (http.Handler, error) {
+		return httpx.ProtectOriginWith(gateWithAuth(auth, h), origins)
+	}
 
 	if auth != nil {
 		resourcePath := "/mcp"
@@ -48,25 +53,35 @@ func BuildMCPMux(transport string, mcp *mcpsrv.MCPServer, auth *Auth) http.Handl
 			mcp,
 			mcpsrv.WithEndpointPath("/mcp"),
 			mcpsrv.WithStateLess(true),
+			mcpsrv.WithAllowedHosts(origins.AllowedHosts...),
 			mcpsrv.WithHTTPContextFunc(PromoteOAuthCaller),
 		)
-		mux.Handle("/mcp", httpx.ProtectOrigin(gateWithAuth(auth, h)))
+		protected, err := protect(h)
+		if err != nil {
+			return nil, err
+		}
+		mux.Handle("/mcp", protected)
 	case TransportSSE:
 		h := mcpsrv.NewSSEServer(
 			mcp,
 			mcpsrv.WithSSEEndpoint("/sse"),
 			mcpsrv.WithMessageEndpoint("/message"),
+			mcpsrv.WithSSEAllowedHosts(origins.AllowedHosts...),
 			mcpsrv.WithSSEContextFunc(PromoteOAuthCaller),
 		)
-		mux.Handle("/sse", httpx.ProtectOrigin(gateWithAuth(auth, h)))
-		mux.Handle("/message", httpx.ProtectOrigin(gateWithAuth(auth, h)))
+		protected, err := protect(h)
+		if err != nil {
+			return nil, err
+		}
+		mux.Handle("/sse", protected)
+		mux.Handle("/message", protected)
 	}
 
 	return otelhttp.NewHandler(http.MaxBytesHandler(mux, MaxBodyBytes), "mcp",
 		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
 			return r.Method + " " + r.URL.Path
 		}),
-	)
+	), nil
 }
 
 // gateWithAuth wraps h with mcp-oauth's ValidateToken middleware when auth

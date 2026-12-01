@@ -1,4 +1,5 @@
-{{- if and .Values.gatewayAPI.enabled .Values.gatewayAPI.backendTrafficPolicy.enabled -}}
+{{- $route := include "mcp-timescale.httpRoute" . | fromJson -}}
+{{- if and $route.enabled $route.backendTrafficPolicy.enabled -}}
 {{- $fullName := include "mcp-timescale.fullname" . -}}
 # Envoy Gateway specific: without it the default 15s request timeout cuts
 # long-lived MCP streams.
@@ -9,10 +10,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "mcp-timescale.labels" . | nindent 4 }}
-    {{- with .Values.gatewayAPI.backendTrafficPolicy.labels }}
+    {{- with $route.backendTrafficPolicy.labels }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
-  {{- with .Values.gatewayAPI.backendTrafficPolicy.annotations }}
+  {{- with $route.backendTrafficPolicy.annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
   {{- end }}
@@ -23,5 +24,5 @@ spec:
       name: {{ $fullName }}
   timeout:
     http:
-      requestTimeout: {{ .Values.gatewayAPI.backendTrafficPolicy.timeout | quote }}
+      requestTimeout: {{ $route.backendTrafficPolicy.timeout | quote }}
 {{- end }}
