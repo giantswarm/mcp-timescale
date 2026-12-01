@@ -15,17 +15,22 @@ fullnameOverride: mcp-timescale-with-a-long-fullname-override-that-runs-past-cut
 
 # Required values, mirroring ci-values.yaml so the chart renders fully.
 oauth:
-  issuerURL: https://mcp-timescale.example.test
-  dex:
-    issuerURL: https://dex.example.test
-    clientIDSecretRef:
-      name: mcp-timescale-dex
-      key: client-id
-    clientSecretSecretRef:
-      name: mcp-timescale-dex
-      key: client-secret
-  trustedAudiences:
-    - muster-client
+  authorizationServer:
+    issuer: https://mcp-timescale.example.test
+    upstream:
+      issuer: https://dex.example.test
+      client:
+        id: mcp-timescale
+        secretKeyRef:
+          name: mcp-timescale-dex
+          key: client-secret
+  resourceServer:
+    trustedIssuers:
+      - issuer: https://dex.example.test
+        jwksURI: https://dex.example.test/keys
+        audiences:
+          - muster-client
+        openIDProvider: true
 
 databases:
   - name: demo
@@ -44,13 +49,12 @@ databases:
     allowedGroups:
       - giantswarm-admins
 
-gatewayAPI:
+httpRoute:
   enabled: true
-  httpRoute:
-    parentRefs:
-      - name: giantswarm-default
-        namespace: envoy-gateway-system
-    hostnames:
-      - mcp-timescale.example.test
+  parentRefs:
+    - name: giantswarm-default
+      namespace: envoy-gateway-system
+  hostnames:
+    - mcp-timescale.example.test
   backendTrafficPolicy:
     enabled: true

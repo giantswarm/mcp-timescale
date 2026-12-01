@@ -1,3 +1,5 @@
+{{- $oauth := include "mcp-timescale.oauth" . | fromJson -}}
+{{- $otel := include "mcp-timescale.otel" . | fromJson -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -5,7 +7,7 @@ metadata:
   labels: {{- include "mcp-timescale.labels" . | nindent 4 }}
 spec:
 {{- if not .Values.autoscaling.enabled }}
-  replicas: {{ .Values.replicas }}
+  replicas: {{ include "mcp-timescale.replicas" . }}
 {{- end }}
   selector:
     matchLabels: {{- include "mcp-timescale.selectorLabels" . | nindent 6 }}
@@ -51,39 +53,44 @@ spec:
             - name: NODE_NAME
               valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
             {{- if .Values.oauth.enabled }}
-            {{- with .Values.oauth.dex.clientIDSecretRef }}
+            {{- if $oauth.authorizationServer }}
+            {{- with $oauth.clientIDSecret }}
             - name: OAUTH_DEX_CLIENT_ID
               valueFrom:
                 secretKeyRef: {name: {{ .name | quote }}, key: {{ .key | quote }}}
+            {{- else }}
+            {{- with $oauth.clientID }}
+            - name: OAUTH_DEX_CLIENT_ID
+              value: {{ . | quote }}
             {{- end }}
-            {{- with .Values.oauth.dex.clientSecretSecretRef }}
+            {{- end }}
+            {{- with $oauth.clientSecret }}
             - name: OAUTH_DEX_CLIENT_SECRET
               valueFrom:
                 secretKeyRef: {name: {{ .name | quote }}, key: {{ .key | quote }}}
             {{- end }}
-            {{- with .Values.oauth.encryptionKeySecretRef }}
-            {{- if .name }}
+            {{- end }}
+            {{- with $oauth.encryptionKey }}
             - name: OAUTH_ENCRYPTION_KEY
               valueFrom:
                 secretKeyRef: {name: {{ .name | quote }}, key: {{ .key | quote }}}
             {{- end }}
-            {{- end }}
-            {{- with .Values.oauth.sessionIDHMACKeySecretRef }}
-            {{- if .name }}
+            {{- with $oauth.sessionIDHMACKey }}
             - name: OAUTH_SESSION_ID_HMAC_KEY
               valueFrom:
                 secretKeyRef: {name: {{ .name | quote }}, key: {{ .key | quote }}}
             {{- end }}
             {{- end }}
-            {{- end }}
-            {{- if eq .Values.storage.kind "valkey" }}
-            {{- with .Values.storage.valkey.passwordSecretRef }}
-            {{- if .name }}
+            {{- if eq $oauth.storage "valkey" }}
+            {{- with $oauth.valkey.password }}
             - name: OAUTH_VALKEY_PASSWORD
               valueFrom:
                 secretKeyRef: {name: {{ .name | quote }}, key: {{ .key | quote }}}
             {{- end }}
             {{- end }}
+            {{- if $otel.full }}
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "k8s.namespace.name=$(POD_NAMESPACE),k8s.pod.name=$(POD_NAME),k8s.node.name=$(NODE_NAME){{ with $otel.resourceAttributes }},{{ . }}{{ end }}"
             {{- end }}
           {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
@@ -99,9 +106,11 @@ spec:
             - name: mcp
               containerPort: 8080
               protocol: TCP
+            {{- if .Values.observability.metrics.enabled }}
             - name: metrics
-              containerPort: {{ .Values.service.metricsPort }}
+              containerPort: {{ include "mcp-timescale.metricsPort" . }}
               protocol: TCP
+            {{- end }}
           livenessProbe:
             httpGet: {path: /healthz, port: mcp}
             initialDelaySeconds: 5
@@ -118,6 +127,13 @@ spec:
             - name: databases
               mountPath: /etc/mcp-timescale/config
               readOnly: true
+            {{- if .Values.oauth.enabled }}
+            {{- range $oauth.mounts }}
+            - name: {{ .volume }}
+              mountPath: {{ .dir }}
+              readOnly: true
+            {{- end }}
+            {{- end }}
             {{- range .Values.databases }}
             - name: {{ include "mcp-timescale.trunc63" (printf "db-%s" .name) }}
               mountPath: /etc/mcp-timescale/secrets/{{ .name }}
@@ -139,6 +155,25 @@ spec:
         - name: databases
           configMap:
             name: {{ include "mcp-timescale.fullname" . }}-databases
+        {{- if .Values.oauth.enabled }}
+        {{- range $oauth.mounts }}
+        - name: {{ .volume }}
+          {{- if .configMap }}
+          configMap:
+            name: {{ .configMap | quote }}
+            items:
+              - key: {{ .key | quote }}
+                path: {{ .key | quote }}
+          {{- else }}
+          secret:
+            secretName: {{ .secret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .key | quote }}
+                path: {{ .key | quote }}
+          {{- end }}
+        {{- end }}
+        {{- end }}
         {{- range .Values.databases }}
         # Read-only database credentials; 0440 with fsGroup keeps them
         # readable by the nonroot user only.
