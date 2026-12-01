@@ -242,13 +242,13 @@ func TestForwardedToken_PrivateJWKS(t *testing.T) {
 		for _, e := range jsonLogLines(t, buf) {
 			switch e["msg"] {
 			case msgForwardedFailed:
-				guarded = guarded || strings.Contains(fmt.Sprint(e["error"]), "restricted IP")
+				guarded = guarded || strings.Contains(fmt.Sprint(e["error"]), "restricted address")
 			case msgTokenRefused:
 				refused = true
 			}
 		}
 		if !guarded {
-			t.Errorf("no %q line naming the restricted IP in:\n%s", msgForwardedFailed, buf.String())
+			t.Errorf("no %q line naming the restricted address in:\n%s", msgForwardedFailed, buf.String())
 		}
 		if !refused {
 			t.Errorf("no %q line in:\n%s", msgTokenRefused, buf.String())
