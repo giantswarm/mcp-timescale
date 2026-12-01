@@ -239,7 +239,7 @@ Every knob is an env var; flags override. The OAuth knobs come straight from
 | `MCP_TRANSPORT` | streamable-http | stdio \| sse \| streamable-http |
 | `MCP_ADDR` | :8080 | MCP HTTP listener, /healthz, /readyz |
 | `OTEL_METRICS_EXPORTER` | — | `prometheus` serves /metrics (the chart sets it) |
-| `OTEL_EXPORTER_PROMETHEUS_PORT` | 9464 | /metrics listener; the chart sets `service.metricsPort` |
+| `OTEL_EXPORTER_PROMETHEUS_PORT` | 9464 | /metrics listener; the chart sets `observability.metrics.port` (9091) |
 | `DEBUG` | false | Debug logging |
 | `OAUTH_ENABLED` | false | Set true in production |
 | `OAUTH_PROVIDER` | — | dex \| google \| github |
@@ -301,13 +301,20 @@ from the generated `databases.yaml`; nothing secret lands in a ConfigMap.
 
 ```yaml
 oauth:
-  issuerURL: https://mcp-timescale.example.com
-  dex:
-    issuerURL: https://dex.example.com
-    clientIDSecretRef: {name: mcp-timescale-dex, key: client-id}
-    clientSecretSecretRef: {name: mcp-timescale-dex, key: client-secret}
-  trustedAudiences:
-    - <muster's Dex client ID>          # forwarded ID tokens
+  authorizationServer:
+    issuer: https://mcp-timescale.example.com
+    upstream:
+      issuer: https://dex.example.com
+      client:
+        id: mcp-timescale
+        secretKeyRef: {name: mcp-timescale-dex, key: client-secret}
+  resourceServer:
+    trustedIssuers:                      # forwarded ID tokens
+      - issuer: https://dex.example.com
+        jwksURI: https://dex.example.com/keys
+        audiences: [<muster's Dex client ID>]
+        acceptedTypHeaders: ["", JWT]    # Dex signs ID tokens without a typ header
+        openIDProvider: true
 
 databases:
   - name: demo
@@ -324,21 +331,31 @@ databases:
     maxRows: 500
     statementTimeout: 30s
 
-gatewayAPI:                              # expose through an existing Gateway
+httpRoute:                               # expose through an existing Gateway
   enabled: true
-  httpRoute:
-    parentRefs:
-      - name: giantswarm-default
-        namespace: envoy-gateway-system
-    hostnames: [mcp-timescale.example.com]
+  parentRefs:
+    - name: giantswarm-default
+      namespace: envoy-gateway-system
+  hostnames: [mcp-timescale.example.com]
   backendTrafficPolicy:
     enabled: true                        # Envoy Gateway: no request timeout on MCP streams
 ```
 
+The values follow model-manager's layout: `oauth.resourceServer` and
+`oauth.authorizationServer` (mcp-oauth's settings, with defaults from
+`global.identity` and `global.domain`), `observability.otel` and
+`observability.metrics`, `httpRoute`, `replicaCount`, and `mcp.allowedHosts`
+and `mcp.allowedOrigins` for a proxy that keeps the public Host or a browser
+application on another origin. The earlier keys (`oauth.issuerURL`,
+`oauth.dex.*`, `oauth.trustedAudiences`, `storage`, `gatewayAPI`, `otel`,
+`service.metricsPort`, `replicas`) still work and are deprecated; the chart
+README lists each with its replacement.
+
 The `HTTPRoute` forwards `/`, so `/mcp`, `/oauth/*` and `/.well-known/*` share
-the Service. `storage.kind` defaults to `memory` and `replicas` to `1`: with
-forwarded tokens no OAuth state needs sharing. Interactive logins across more
-than one replica need `storage.kind: valkey`. `networkPolicy.enabled` is off by
+the Service. `oauth.authorizationServer.storage.type` defaults to `memory`
+and `replicaCount` to `1`: with forwarded tokens no OAuth state needs sharing.
+Interactive logins across more than one replica need
+`oauth.authorizationServer.storage.type: valkey`. `networkPolicy.enabled` is off by
 default because the databases and Dex are reached by DNS name. When enabled
 with OAuth, the policy permits DNS and public HTTPS. Add explicit egress
 rules for database namespaces and private Dex endpoints. Set
@@ -348,8 +365,8 @@ rules for database namespaces and private Dex endpoints. Set
 
 muster forwards the session's IdP ID token byte-identical when the
 `MCPServer` CR carries a `forwardToken` auth block; the server validates it
-against Dex's JWKS and requires the audience to be in
-`oauth.trustedAudiences`:
+against Dex's JWKS and requires one of the audiences of its
+`oauth.resourceServer.trustedIssuers` entry:
 
 ```yaml
 apiVersion: muster.giantswarm.io/v1alpha1

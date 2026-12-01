@@ -3,8 +3,11 @@
 MCP endpoint:
   http://{{ include "mcp-timescale.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}/mcp
 
+{{- if .Values.observability.metrics.enabled }}
+
 Metrics:
-  http://{{ include "mcp-timescale.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.metricsPort }}/metrics
+  http://{{ include "mcp-timescale.fullname" . }}.{{ .Release.Namespace }}.svc:{{ include "mcp-timescale.metricsPort" . }}/metrics
+{{- end }}
 
 Databases ({{ len .Values.databases }}):
 {{- range .Values.databases }}
@@ -14,10 +17,14 @@ Databases ({{ len .Values.databases }}):
 {{- end }}
 
 {{- if .Values.oauth.enabled }}
+{{- $oauth := include "mcp-timescale.oauth" . | fromJson }}
 OAuth flow:
-  Issuer:   {{ .Values.oauth.issuerURL }}
-  Audience: {{ .Values.oauth.audience }}
-  Dex:      {{ .Values.oauth.dex.issuerURL }}
+  Issuer:   {{ $oauth.issuer }}
+  {{- if $oauth.authorizationServer }}
+  Provider: {{ $oauth.provider }} {{ $oauth.upstreamIssuer }}
+  {{- else }}
+  Authorization server: off; trusted issuers only
+  {{- end }}
 {{- else }}
 WARNING: OAuth is DISABLED. /mcp accepts unauthenticated requests.
 {{- end }}

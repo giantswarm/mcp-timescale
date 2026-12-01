@@ -14,8 +14,10 @@ spec:
     - ports:
         - protocol: TCP
           port: 8080
+        {{- if .Values.observability.metrics.enabled }}
         - protocol: TCP
-          port: {{ .Values.service.metricsPort }}
+          port: {{ include "mcp-timescale.metricsPort" . }}
+        {{- end }}
   egress:
     # DNS — required for any outbound resolution.
     - to:

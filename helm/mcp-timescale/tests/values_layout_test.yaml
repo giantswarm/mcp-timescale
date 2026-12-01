@@ -1,0 +1,307 @@
+# The values layout shared with model-manager (oauth.resourceServer,
+# oauth.authorizationServer, observability, httpRoute, replicaCount, mcp) and
+# the deprecated keys it replaces, which keep their effect for one release.
+
+suite: Values layout
+templates:
+  - templates/configmap.yaml
+  - templates/deployment.yaml
+  - templates/configmap-databases.yaml
+  - templates/service.yaml
+  - templates/servicemonitor.yaml
+  - templates/httproute.yaml
+  - templates/backendtrafficpolicy.yaml
+tests:
+  - template: templates/configmap.yaml
+    it: renders the deprecated keys
+    values:
+      - ../ci/deprecated-values.yaml
+    asserts:
+      - equal:
+          path: data.OAUTH_ISSUER
+          value: https://mcp-timescale.example.test
+      - equal:
+          path: data.OAUTH_DEX_ISSUER_URL
+          value: https://dex.example.test
+      - equal:
+          path: data.OAUTH_TRUSTED_AUDIENCES
+          value: muster-client
+      - notExists:
+          path: data.OAUTH_TRUSTED_ISSUERS
+
+  - template: templates/deployment.yaml
+    it: reads the Dex client from the deprecated Secret references
+    values:
+      - ../ci/deprecated-values.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OAUTH_DEX_CLIENT_ID
+            valueFrom:
+              secretKeyRef: {name: mcp-timescale-dex, key: client-id}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OAUTH_DEX_CLIENT_SECRET
+            valueFrom:
+              secretKeyRef: {name: mcp-timescale-dex, key: client-secret}
+
+  - template: templates/configmap.yaml
+    it: renders the shared layout
+    values:
+      - ../ci/ci-values.yaml
+    asserts:
+      - equal:
+          path: data.OAUTH_ISSUER
+          value: https://mcp-timescale.example.test
+      - equal:
+          path: data.OAUTH_DEX_ISSUER_URL
+          value: https://dex.example.test
+      - equal:
+          path: data.OAUTH_TRUSTED_ISSUERS
+          value: '[{"audiences":["muster-client"],"issuer":"https://dex.example.test","jwksURI":"https://dex.example.test/keys","openIDProvider":true}]'
+      - notExists:
+          path: data.OAUTH_TRUSTED_AUDIENCES
+
+  - template: templates/deployment.yaml
+    it: passes the client ID as a value and the secret by reference
+    values:
+      - ../ci/ci-values.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OAUTH_DEX_CLIENT_ID
+            value: mcp-timescale
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OAUTH_DEX_CLIENT_SECRET
+            valueFrom:
+              secretKeyRef: {name: mcp-timescale-dex, key: client-secret}
+
+  - template: templates/configmap.yaml
+    it: prefers the new key over the deprecated one
+    set:
+      oauth.issuerURL: https://old.example.test
+      oauth.authorizationServer.issuer: https://new.example.test
+      oauth.dex.issuerURL: https://old-dex.example.test
+      oauth.authorizationServer.upstream.issuer: https://new-dex.example.test
+    asserts:
+      - equal:
+          path: data.OAUTH_ISSUER
+          value: https://new.example.test
+      - equal:
+          path: data.OAUTH_DEX_ISSUER_URL
+          value: https://new-dex.example.test
+
+  - template: templates/deployment.yaml
+    it: defaults the issuer, Dex and client from global.identity and global.domain
+    set:
+      global.domain: example.test
+      global.identity.issuerUrl: https://dex.example.test
+      global.identity.clientId: platform
+      global.identity.existingSecret: platform-identity
+    release:
+      name: ts
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OAUTH_DEX_CLIENT_ID
+            value: platform
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OAUTH_DEX_CLIENT_SECRET
+            valueFrom:
+              secretKeyRef: {name: platform-identity, key: dex-client-secret}
+
+  - template: templates/configmap.yaml
+    it: derives the issuer from global.domain
+    set:
+      global.domain: example.test
+    release:
+      name: ts
+    asserts:
+      - equal:
+          path: data.OAUTH_ISSUER
+          value: https://ts-mcp-timescale.example.test
+
+  - template: templates/configmap.yaml
+    it: runs as a resource server only, without the provider
+    set:
+      oauth.authorizationServer.enabled: false
+      oauth.authorizationServer.issuer: https://mcp-timescale.example.test
+      oauth.resourceServer.authorizationServers: [https://dex.example.test]
+      oauth.resourceServer.trustedIssuers:
+        - issuer: https://dex.example.test
+          jwksURI: https://dex.example.test/keys
+          audiences: [muster-client]
+    asserts:
+      - equal:
+          path: data.OAUTH_ENABLE_AUTHORIZATION_SERVER
+          value: "false"
+      - equal:
+          path: data.OAUTH_AUTHORIZATION_SERVERS
+          value: https://dex.example.test
+      - notExists:
+          path: data.OAUTH_PROVIDER
+      - notExists:
+          path: data.OAUTH_DEX_ISSUER_URL
+
+  - template: templates/deployment.yaml
+    it: refuses a resource server only without trusted issuers
+    set:
+      oauth.authorizationServer.enabled: false
+      oauth.resourceServer.authorizationServers: [https://dex.example.test]
+    asserts:
+      - failedTemplate:
+          errorPattern: "set oauth.resourceServer.trustedIssuers"
+
+  - template: templates/deployment.yaml
+    it: mounts the CA of a trusted issuer and of the provider
+    set:
+      oauth.authorizationServer.upstream.certificateAuthority.secretKeyRef.name: dex-ca
+      oauth.resourceServer.trustedIssuers:
+        - issuer: https://dex.example.test
+          jwksURI: https://dex.example.test/keys
+          audiences: [muster-client]
+          certificateAuthority:
+            configMapKeyRef: {name: dex-ca, key: ca.crt}
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: {name: idp-ca, mountPath: /etc/mcp-timescale/idp-ca, readOnly: true}
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: {name: trusted-issuer-ca-0, mountPath: /etc/mcp-timescale/trusted-issuer-ca/0, readOnly: true}
+
+  - template: templates/configmap.yaml
+    it: keeps a deprecated storage kind and Valkey TLS over the new defaults
+    set:
+      storage.kind: valkey
+      storage.valkey.address: valkey:6379
+      storage.valkey.tls: false
+    asserts:
+      - equal:
+          path: data.OAUTH_STORAGE_BACKEND
+          value: valkey
+      - equal:
+          path: data.OAUTH_VALKEY_ADDR
+          value: valkey:6379
+      - equal:
+          path: data.OAUTH_VALKEY_TLS
+          value: "false"
+
+  - template: templates/configmap.yaml
+    it: configures Valkey through the new keys
+    set:
+      oauth.authorizationServer.storage.type: valkey
+      oauth.authorizationServer.storage.valkey.address: valkey:6379
+    asserts:
+      - equal:
+          path: data.OAUTH_STORAGE_BACKEND
+          value: valkey
+      - equal:
+          path: data.OAUTH_VALKEY_TLS
+          value: "true"
+
+  - template: templates/configmap.yaml
+    it: renders the allowed hosts and origins
+    set:
+      mcp.allowedHosts: [mcp.example.test, svc.example.test:8080]
+      mcp.allowedOrigins: [https://portal.example.test]
+    asserts:
+      - equal:
+          path: data.MCP_ALLOWED_HOSTS
+          value: mcp.example.test,svc.example.test:8080
+      - equal:
+          path: data.MCP_ALLOWED_ORIGINS
+          value: https://portal.example.test
+
+  - template: templates/service.yaml
+    it: keeps the metrics port at 9091 by default
+    asserts:
+      - contains:
+          path: spec.ports
+          content: {port: 9091, targetPort: metrics, name: metrics}
+
+  - template: templates/service.yaml
+    it: lets the deprecated service.metricsPort override observability.metrics.port
+    set:
+      service.metricsPort: 9100
+      observability.metrics.port: 9464
+    asserts:
+      - contains:
+          path: spec.ports
+          content: {port: 9100, targetPort: metrics, name: metrics}
+
+  - template: templates/servicemonitor.yaml
+    it: renders no ServiceMonitor with metrics off
+    set:
+      observability.metrics.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - template: templates/configmap.yaml
+    it: disables the metrics exporter with metrics off
+    set:
+      observability.metrics.enabled: false
+    asserts:
+      - equal:
+          path: data.OTEL_METRICS_EXPORTER
+          value: none
+
+  - template: templates/configmap.yaml
+    it: exports traces with the sampler from observability.otel
+    set:
+      observability.otel.endpoint: http://otel:4317
+    asserts:
+      - equal:
+          path: data.OTEL_EXPORTER_OTLP_PROTOCOL
+          value: grpc
+      - equal:
+          path: data.OTEL_TRACES_SAMPLER_ARG
+          value: "0.1"
+
+  - template: templates/configmap.yaml
+    it: exports traces from the deprecated otel block without a sampler
+    set:
+      otel.endpoint: http://otel:4318
+    asserts:
+      - equal:
+          path: data.OTEL_EXPORTER_OTLP_PROTOCOL
+          value: http/protobuf
+      - notExists:
+          path: data.OTEL_TRACES_SAMPLER
+
+  - template: templates/deployment.yaml
+    it: lets the deprecated replicas override replicaCount
+    set:
+      replicaCount: 2
+      replicas: 3
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 3
+
+  - template: templates/httproute.yaml
+    it: renders the route from the deprecated gatewayAPI block
+    values:
+      - ../ci/deprecated-values.yaml
+    asserts:
+      - equal:
+          path: spec.hostnames
+          value: [mcp-timescale.example.test]
+
+  - template: templates/backendtrafficpolicy.yaml
+    it: keeps the stream timeout off on the route
+    values:
+      - ../ci/ci-values.yaml
+    asserts:
+      - equal:
+          path: spec.timeout.http.requestTimeout
+          value: "0s"

@@ -1,6 +1,7 @@
-{{- if .Values.gatewayAPI.enabled -}}
-{{- if not .Values.gatewayAPI.httpRoute.parentRefs }}
-{{- fail "gatewayAPI.httpRoute.parentRefs is required when gatewayAPI.enabled is true" }}
+{{- $route := include "mcp-timescale.httpRoute" . | fromJson -}}
+{{- if $route.enabled -}}
+{{- if not $route.parentRefs }}
+{{- fail "httpRoute.parentRefs is required when httpRoute.enabled is true" }}
 {{- end }}
 {{- $fullName := include "mcp-timescale.fullname" . -}}
 apiVersion: gateway.networking.k8s.io/v1
@@ -10,17 +11,17 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "mcp-timescale.labels" . | nindent 4 }}
-    {{- with .Values.gatewayAPI.httpRoute.labels }}
+    {{- with $route.labels }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
-  {{- with .Values.gatewayAPI.httpRoute.annotations }}
+  {{- with $route.annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
   parentRefs:
-    {{- toYaml .Values.gatewayAPI.httpRoute.parentRefs | nindent 4 }}
-  {{- with .Values.gatewayAPI.httpRoute.hostnames }}
+    {{- toYaml $route.parentRefs | nindent 4 }}
+  {{- with $route.hostnames }}
   hostnames:
     {{- toYaml . | nindent 4 }}
   {{- end }}
