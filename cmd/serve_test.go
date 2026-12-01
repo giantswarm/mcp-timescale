@@ -42,22 +42,27 @@ func TestNewMCPServerAdvertisesTheTimescaleIcon(t *testing.T) {
 }
 
 func TestRunServeReturnsListenerFailures(t *testing.T) {
-	for _, blockedServer := range []string{"MCP", "observability"} {
+	for _, blockedServer := range []string{"MCP", "metrics"} {
 		t.Run(blockedServer, func(t *testing.T) {
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, listener.Close()) })
 
-			previousTransport, previousMCPAddr, previousMetricsAddr, previousDatabasesFile := flagTransport, flagMCPAddr, flagMetricsAddr, flagDatabasesFile
+			previousTransport, previousMCPAddr, previousDatabasesFile := flagTransport, flagMCPAddr, flagDatabasesFile
 			t.Cleanup(func() {
-				flagTransport, flagMCPAddr, flagMetricsAddr, flagDatabasesFile = previousTransport, previousMCPAddr, previousMetricsAddr, previousDatabasesFile
+				flagTransport, flagMCPAddr, flagDatabasesFile = previousTransport, previousMCPAddr, previousDatabasesFile
 			})
 			flagTransport = server.TransportStreamableHTTP
-			flagMCPAddr, flagMetricsAddr = "127.0.0.1:0", "127.0.0.1:0"
+			flagMCPAddr = "127.0.0.1:0"
+			t.Setenv("OTEL_METRICS_EXPORTER", "none")
 			if blockedServer == "MCP" {
 				flagMCPAddr = listener.Addr().String()
 			} else {
-				flagMetricsAddr = listener.Addr().String()
+				host, port, err := net.SplitHostPort(listener.Addr().String())
+				require.NoError(t, err)
+				t.Setenv("OTEL_METRICS_EXPORTER", "prometheus")
+				t.Setenv("OTEL_EXPORTER_PROMETHEUS_HOST", host)
+				t.Setenv("OTEL_EXPORTER_PROMETHEUS_PORT", port)
 			}
 			flagDatabasesFile = filepath.Join(t.TempDir(), "absent.yaml")
 			for _, name := range []string{config.EnvDatabasesFile, config.EnvDSN, "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"} {

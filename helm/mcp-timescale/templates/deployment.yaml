@@ -100,14 +100,14 @@ spec:
               containerPort: 8080
               protocol: TCP
             - name: metrics
-              containerPort: 9091
+              containerPort: {{ .Values.service.metricsPort }}
               protocol: TCP
           livenessProbe:
-            httpGet: {path: /healthz, port: metrics}
+            httpGet: {path: /healthz, port: mcp}
             initialDelaySeconds: 5
             periodSeconds: 10
           readinessProbe:
-            httpGet: {path: /readyz, port: metrics}
+            httpGet: {path: /readyz, port: mcp}
             initialDelaySeconds: 5
             periodSeconds: 10
           resources: {{- toYaml .Values.resources | nindent 12 }}

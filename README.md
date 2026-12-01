@@ -54,7 +54,7 @@ refused and the installed binary stays as it is.
 
 ```text
 mcp-timescale               # same as `mcp-timescale serve`
-mcp-timescale serve         # --transport stdio|sse|streamable-http, --mcp-addr, --metrics-addr, --databases-file, --debug
+mcp-timescale serve         # --transport stdio|sse|streamable-http, --mcp-addr, --databases-file, --debug
 mcp-timescale version       # version, commit and build time
 mcp-timescale self-update   # verified update to the latest release
 ```
@@ -237,8 +237,9 @@ Every knob is an env var; flags override. The OAuth knobs come straight from
 | `MCP_TIMESCALE_DATABASES_FILE` | `/etc/mcp-timescale/databases.yaml` | Database inventory (see above) |
 | `MCP_TIMESCALE_DSN` | — | Single database `default` for local runs |
 | `MCP_TRANSPORT` | streamable-http | stdio \| sse \| streamable-http |
-| `MCP_ADDR` | :8080 | MCP HTTP listener |
-| `METRICS_ADDR` | :9091 | /metrics, /healthz, /readyz |
+| `MCP_ADDR` | :8080 | MCP HTTP listener, /healthz, /readyz |
+| `OTEL_METRICS_EXPORTER` | — | `prometheus` serves /metrics (the chart sets it) |
+| `OTEL_EXPORTER_PROMETHEUS_PORT` | 9464 | /metrics listener; the chart sets `service.metricsPort` |
 | `DEBUG` | false | Debug logging |
 | `OAUTH_ENABLED` | false | Set true in production |
 | `OAUTH_PROVIDER` | — | dex \| google \| github |

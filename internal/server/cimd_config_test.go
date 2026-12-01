@@ -20,18 +20,21 @@ func TestCIMDEnvironmentDefaults(t *testing.T) {
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Setenv("OAUTH_ISSUER", "https://mcp.example")
+			t.Setenv("OAUTH_PROVIDER", "dex")
+			t.Setenv("OAUTH_DEX_ISSUER_URL", "https://dex.example")
+			t.Setenv("OAUTH_DEX_CLIENT_ID", "mcp")
+			t.Setenv("OAUTH_DEX_CLIENT_SECRET", "secret")
 			t.Setenv("OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS", testCase.value)
 			if testCase.unset {
 				require.NoError(t, os.Unsetenv("OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS"))
 			}
-			configuration, err := oauthConfigFromEnv()
+			settings, err := oauthSettingsFromEnv()
 			if testCase.invalid {
 				require.ErrorContains(t, err, "OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS")
-				require.Nil(t, configuration)
 				return
 			}
 			require.NoError(t, err)
-			require.Equal(t, testCase.enabled, configuration.EnableClientIDMetadataDocuments)
+			require.Equal(t, testCase.enabled, settings.Server.EnableClientIDMetadataDocuments)
 		})
 	}
 }

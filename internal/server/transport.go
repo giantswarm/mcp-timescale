@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/giantswarm/mcp-oauth/handler"
+	"github.com/giantswarm/mcp-toolkit/httpx"
 	mcpsrv "github.com/mark3labs/mcp-go/server"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
@@ -22,8 +23,11 @@ const MaxBodyBytes = 1 << 20
 // BuildMCPMux wires the OAuth flow + discovery routes (when auth != nil) and
 // the transport-specific MCP handler, then wraps the result in otelhttp so
 // inbound W3C traceparents become server spans. Every request body is bounded
-// at MaxBodyBytes. transport must be SSE or
-// streamable-HTTP — stdio servers do not have an HTTP mux.
+// at MaxBodyBytes, and the MCP endpoints refuse cross-origin browser requests
+// (httpx.ProtectOrigin, the specification's DNS rebinding protection). The
+// streamable-HTTP endpoint is stateless: every request stands alone, so any
+// replica can answer it. transport must be SSE or streamable-HTTP — stdio
+// servers do not have an HTTP mux.
 func BuildMCPMux(transport string, mcp *mcpsrv.MCPServer, auth *Auth) http.Handler {
 	mux := http.NewServeMux()
 
@@ -43,9 +47,10 @@ func BuildMCPMux(transport string, mcp *mcpsrv.MCPServer, auth *Auth) http.Handl
 		h := mcpsrv.NewStreamableHTTPServer(
 			mcp,
 			mcpsrv.WithEndpointPath("/mcp"),
+			mcpsrv.WithStateLess(true),
 			mcpsrv.WithHTTPContextFunc(PromoteOAuthCaller),
 		)
-		mux.Handle("/mcp", gateWithAuth(auth, h))
+		mux.Handle("/mcp", httpx.ProtectOrigin(gateWithAuth(auth, h)))
 	case TransportSSE:
 		h := mcpsrv.NewSSEServer(
 			mcp,
@@ -53,8 +58,8 @@ func BuildMCPMux(transport string, mcp *mcpsrv.MCPServer, auth *Auth) http.Handl
 			mcpsrv.WithMessageEndpoint("/message"),
 			mcpsrv.WithSSEContextFunc(PromoteOAuthCaller),
 		)
-		mux.Handle("/sse", gateWithAuth(auth, h))
-		mux.Handle("/message", gateWithAuth(auth, h))
+		mux.Handle("/sse", httpx.ProtectOrigin(gateWithAuth(auth, h)))
+		mux.Handle("/message", httpx.ProtectOrigin(gateWithAuth(auth, h)))
 	}
 
 	return otelhttp.NewHandler(http.MaxBytesHandler(mux, MaxBodyBytes), "mcp",
