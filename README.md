@@ -392,7 +392,7 @@ token endpoint reach it, and follow `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`, 
 proxied installation list the Dex host in `NO_PROXY` when it must be reached directly.
 `oauth.allowPrivateIPJWKS` is deprecated and has no effect.
 
-See [migration instructions](docs/private-jwks-migration.md) for obsolete private-URL settings.
+Upgrading: see [UPGRADE.md](UPGRADE.md) for what each release asks of an operator.
 
 ## Development
 
