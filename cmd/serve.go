@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -15,6 +14,7 @@ import (
 	"github.com/giantswarm/mcp-toolkit/health"
 	"github.com/giantswarm/mcp-toolkit/httpx"
 	"github.com/giantswarm/mcp-toolkit/telemetry/logging"
+	"github.com/giantswarm/mcp-toolkit/telemetry/metrics"
 	"github.com/giantswarm/mcp-toolkit/telemetry/tracing"
 	"github.com/giantswarm/mcp-toolkit/toolpolicy"
 	policymcpgo "github.com/giantswarm/mcp-toolkit/toolpolicy/mcpgo"
@@ -52,9 +52,10 @@ func init() {
 	serveCmd.Flags().StringVar(&flagTransport, "transport", server.EnvOr("MCP_TRANSPORT", server.TransportStreamableHTTP),
 		server.TransportStdio+" | "+server.TransportSSE+" | "+server.TransportStreamableHTTP)
 	serveCmd.Flags().StringVar(&flagMCPAddr, "mcp-addr", server.EnvOr("MCP_ADDR", ":8080"),
-		"listen address for MCP HTTP transport")
-	serveCmd.Flags().StringVar(&flagMetricsAddr, "metrics-addr", server.EnvOr("METRICS_ADDR", ":9091"),
-		"listen address for /metrics, /healthz, /readyz")
+		"listen address for the MCP HTTP transport, /healthz and /readyz")
+	serveCmd.Flags().StringVar(&flagMetricsAddr, "metrics-addr", "",
+		"no effect: /metrics is served on OTEL_EXPORTER_PROMETHEUS_PORT with OTEL_METRICS_EXPORTER=prometheus")
+	_ = serveCmd.Flags().MarkDeprecated("metrics-addr", "it has no effect: set OTEL_METRICS_EXPORTER=prometheus and OTEL_EXPORTER_PROMETHEUS_PORT")
 	serveCmd.Flags().BoolVar(&flagDebug, "debug", false, "enable debug logging (overrides DEBUG env)")
 	serveCmd.Flags().StringVar(&flagDatabasesFile, "databases-file", server.EnvOr(config.EnvDatabasesFile, config.DefaultDatabasesFile),
 		"YAML file listing the databases (env "+config.EnvDatabasesFile+"); "+config.EnvDSN+" adds a database named "+config.DSNDatabaseName)
@@ -99,6 +100,19 @@ func runServe(cmd *cobra.Command, _ []string) error {
 			_ = shutdownTracing(ctx)
 		}()
 	}
+
+	// OTEL_METRICS_EXPORTER=prometheus serves /metrics on
+	// OTEL_EXPORTER_PROMETHEUS_PORT, including toolpolicy's tool durations;
+	// unset, nothing is exported.
+	shutdownMetrics, err := metrics.Init(shutdownCtx, metrics.WithServiceName(serviceName), metrics.WithServiceVersion(rootCmd.Version))
+	if err != nil {
+		return fmt.Errorf("metrics: %w", err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = shutdownMetrics(ctx)
+	}()
 
 	// The databases file is required when the operator named it explicitly
 	// (flag or env); the default path may be absent for local DSN runs.
@@ -147,34 +161,24 @@ func runServe(cmd *cobra.Command, _ []string) error {
 		logger.Warn("OAuth is DISABLED — every tool call runs as caller " + tools.LocalCallerEmail + "; set OAUTH_ENABLED=true plus OAUTH_ISSUER, OAUTH_PROVIDER, and the provider-specific OAUTH_* vars for production")
 	}
 
-	mcpMux := server.BuildMCPMux(flagTransport, mcp, auth)
-
+	// The probes sit beside the MCP endpoint, outside OAuth and the
+	// origin check.
 	hc := health.New()
-	obsMux := http.NewServeMux()
-	hc.Mount(obsMux)
-	obsMux.Handle("/metrics", server.MetricsHandler())
+	mux := http.NewServeMux()
+	hc.Mount(mux)
+	mux.Handle("/", server.BuildMCPMux(flagTransport, mcp, auth))
 
 	mcpServer := &http.Server{
 		Addr:              flagMCPAddr,
-		Handler:           mcpMux,
+		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       60 * time.Second,
-	}
-	obsServer := &http.Server{
-		Addr:              flagMetricsAddr,
-		Handler:           obsMux,
-		ReadHeaderTimeout: 5 * time.Second,
-		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 
 	mcpCtx, mcpCancel := context.WithCancel(context.Background())
 	defer mcpCancel()
-	obsCtx, obsCancel := context.WithCancel(context.Background())
-	defer obsCancel()
 
 	mcpDone := runHTTP(mcpCtx, mcpServer, 10*time.Second, "MCP", logger, cancel)
-	obsDone := runHTTP(obsCtx, obsServer, 5*time.Second, "observability", logger, cancel)
 
 	hc.SetReady(true)
 
@@ -183,8 +187,7 @@ func runServe(cmd *cobra.Command, _ []string) error {
 	hc.SetReady(false)
 
 	mcpCancel()
-	obsCancel()
-	return errors.Join(<-mcpDone, <-obsDone)
+	return <-mcpDone
 }
 
 // logDatabases records the inventory at startup: names and endpoints, never

@@ -39,8 +39,12 @@ database layer  internal/timescale/
 TimescaleDB / PostgreSQL (a read-only role)
 ```
 
-A second HTTP server (port 9091 by default) serves `/healthz`, `/readyz`
-and `/metrics`.
+`/healthz` and `/readyz` share the MCP listener, outside OAuth and the
+origin check. Metrics are OpenTelemetry (mcp-toolkit `telemetry/metrics`):
+with `OTEL_METRICS_EXPORTER=prometheus` the exporter serves `/metrics` on
+its own listener (`OTEL_EXPORTER_PROMETHEUS_PORT`, 9091 in the chart),
+including the tool durations `toolpolicy` records. The streamable-HTTP
+endpoint is stateless, so any replica answers any request.
 
 ## Read-only, in layers
 

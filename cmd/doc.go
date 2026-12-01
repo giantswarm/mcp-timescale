@@ -23,7 +23,7 @@
 //
 //	mcp-timescale serve --transport stdio
 //	mcp-timescale serve --transport sse --mcp-addr :8080
-//	mcp-timescale serve --transport streamable-http --mcp-addr :8080 --metrics-addr :9091
+//	mcp-timescale serve --transport streamable-http --mcp-addr :8080
 //
 // There is no write mode to switch: every tool is read-only by construction
 // (see internal/tools.ReadOnlyTools and docs/ARCHITECTURE.md), except

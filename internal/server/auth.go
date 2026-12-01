@@ -7,11 +7,10 @@ import (
 	"net/http"
 	"os"
 
-	oauth "github.com/giantswarm/mcp-oauth"
 	"github.com/giantswarm/mcp-oauth/handler"
 	"github.com/giantswarm/mcp-oauth/oauthconfig"
 	"github.com/giantswarm/mcp-oauth/providers"
-	"github.com/giantswarm/mcp-oauth/storage"
+	oauthserver "github.com/giantswarm/mcp-oauth/server"
 )
 
 // Auth bundles the mcp-oauth Server + Handler with their teardown. nil Auth
@@ -19,19 +18,19 @@ import (
 // constructing.
 //
 // The Handler / Server fields are exposed so a server author can reach for
-// any oauth.* method we don't pre-wire (custom rate limiters, audit hooks,
+// any mcp-oauth method we don't pre-wire (custom rate limiters, audit hooks,
 // session handlers, etc.) without forking this package.
 type Auth struct {
-	Server  *oauth.Server
+	Server  *oauthserver.Server
 	Handler *handler.Handler
-	close   func()
+	close   func(context.Context) error
 }
 
-// NewAuth wires the configured OAuth provider, the storage backend, the
-// optional token encryptor, and the mcp-oauth server, and returns an *Auth
-// ready to mount on the MCP mux. Every knob comes from OAUTH_* env vars
-// parsed by mcp-oauth's oauthconfig package — see the README for the full
-// list. OAUTH_ALLOW_PRIVATE_IP_JWKS is deprecated and has no effect.
+// NewAuth builds the OAuth resource server from the OAUTH_* environment
+// variables that mcp-oauth's oauthconfig.SettingsFromEnv reads (provider,
+// storage, encryption, trusted issuers) and returns an *Auth ready to mount
+// on the MCP mux. See the README for the variables.
+// OAUTH_ALLOW_PRIVATE_IP_JWKS is deprecated and has no effect.
 func NewAuth(_ context.Context, logger *slog.Logger) (*Auth, error) {
 	allowPrivate, err := AllowPrivateIPJWKSFromEnv()
 	if err != nil {
@@ -41,51 +40,33 @@ func NewAuth(_ context.Context, logger *slog.Logger) (*Auth, error) {
 		logger.Warn(EnvAllowPrivateIPJWKS + " (Helm oauth.allowPrivateIPJWKS) has no effect and will be removed; the JWKS of the configured issuer host may resolve to a private address without it")
 	}
 
-	provider, err := oauthconfig.ProviderFromEnv()
+	settings, err := oauthSettingsFromEnv()
 	if err != nil {
-		return nil, fmt.Errorf("oauth provider from env: %w", err)
+		return nil, fmt.Errorf("oauth settings from env: %w", err)
 	}
+	settings.Logger = logger
 
-	enc, err := oauthconfig.NewEncryptorFromEnv()
-	if err != nil {
-		return nil, fmt.Errorf("oauth encryptor from env: %w", err)
-	}
-
-	store, storeClose, err := oauthconfig.StorageFromEnv(enc, nil, logger)
-	if err != nil {
-		return nil, fmt.Errorf("oauth storage from env: %w", err)
-	}
-
-	if backend := os.Getenv("OAUTH_STORAGE_BACKEND"); (backend == "" || backend == storage.BackendMemory) && os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
+	if settings.Valkey == nil && os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
 		logger.Warn("OAUTH_STORAGE_BACKEND=memory in a Kubernetes deployment — OAuth state is lost on pod restart and NOT shared across replicas; set OAUTH_STORAGE_BACKEND=valkey for production")
 	}
 
-	cfg, err := oauthConfigFromEnv()
+	runtime, cleanup, err := oauthconfig.Setup(settings)
 	if err != nil {
-		_ = storeClose()
-		return nil, fmt.Errorf("oauth config from env: %w", err)
+		return nil, fmt.Errorf("oauth: %w", err)
 	}
-
-	srv, err := oauth.NewServerWithCombined(provider, store, cfg, logger)
-	if err != nil {
-		_ = storeClose()
-		return nil, fmt.Errorf("oauth server: %w", err)
-	}
-
 	return &Auth{
-		Server:  srv,
-		Handler: handler.New(srv, logger),
-		close:   func() { _ = storeClose() },
+		Server:  runtime.Server,
+		Handler: runtime.Handler,
+		close:   cleanup,
 	}, nil
 }
 
 // Shutdown closes the storage backend.
-func (a *Auth) Shutdown(_ context.Context) error {
+func (a *Auth) Shutdown(ctx context.Context) error {
 	if a == nil || a.close == nil {
 		return nil
 	}
-	a.close()
-	return nil
+	return a.close(ctx)
 }
 
 // PromoteOAuthCaller lifts the UserInfo attached by mcp-oauth's
@@ -145,13 +126,16 @@ func ContextWithCaller(ctx context.Context, c Caller) context.Context {
 	return context.WithValue(ctx, callerKey{}, ui)
 }
 
-func oauthConfigFromEnv() (*oauth.ServerConfig, error) {
-	configuration, err := oauthconfig.FromEnv()
+// oauthSettingsFromEnv reads mcp-oauth's settings. Client ID Metadata
+// Documents are on unless OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS says
+// otherwise: MCP clients register that way from revision 2025-11-25 on.
+func oauthSettingsFromEnv() (oauthconfig.Settings, error) {
+	settings, err := oauthconfig.SettingsFromEnv()
 	if err != nil {
-		return nil, err
+		return oauthconfig.Settings{}, err
 	}
 	if os.Getenv("OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS") == "" {
-		configuration.EnableClientIDMetadataDocuments = true
+		settings.Server.EnableClientIDMetadataDocuments = true
 	}
-	return configuration, nil
+	return settings, nil
 }

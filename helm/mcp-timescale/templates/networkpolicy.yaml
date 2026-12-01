@@ -15,7 +15,7 @@ spec:
         - protocol: TCP
           port: 8080
         - protocol: TCP
-          port: 9091
+          port: {{ .Values.service.metricsPort }}
   egress:
     # DNS — required for any outbound resolution.
     - to:
