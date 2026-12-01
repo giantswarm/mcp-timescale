@@ -111,13 +111,13 @@ Kubernetes: `>=1.27.0-0`
 | extraEnv | list | `[]` | Any additional non-secret env vars. |
 | extraEnvFromSecretRefs | list | `[]` | Any Secret refs to mount as env vars ({envName, name, key}). |
 | podSecurityContext.runAsNonRoot | bool | `true` |  |
-| podSecurityContext.runAsUser | int | `65534` |  |
-| podSecurityContext.runAsGroup | int | `65534` |  |
-| podSecurityContext.fsGroup | int | `65534` |  |
+| podSecurityContext.runAsUser | int | `65532` |  |
+| podSecurityContext.runAsGroup | int | `65532` |  |
+| podSecurityContext.fsGroup | int | `65532` |  |
 | podSecurityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
 | securityContext.runAsNonRoot | bool | `true` |  |
-| securityContext.runAsUser | int | `65534` |  |
-| securityContext.runAsGroup | int | `65534` |  |
+| securityContext.runAsUser | int | `65532` |  |
+| securityContext.runAsGroup | int | `65532` |  |
 | securityContext.readOnlyRootFilesystem | bool | `true` |  |
 | securityContext.allowPrivilegeEscalation | bool | `false` |  |
 | securityContext.capabilities.drop[0] | string | `"ALL"` |  |
