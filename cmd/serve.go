@@ -166,7 +166,11 @@ func runServe(cmd *cobra.Command, _ []string) error {
 	hc := health.New()
 	mux := http.NewServeMux()
 	hc.Mount(mux)
-	mux.Handle("/", server.BuildMCPMux(flagTransport, mcp, auth))
+	mcpMux, err := server.BuildMCPMux(flagTransport, mcp, auth, httpx.OriginPolicyFromEnv())
+	if err != nil {
+		return fmt.Errorf("%s / %s: %w", httpx.EnvAllowedHosts, httpx.EnvAllowedOrigins, err)
+	}
+	mux.Handle("/", mcpMux)
 
 	mcpServer := &http.Server{
 		Addr:              flagMCPAddr,

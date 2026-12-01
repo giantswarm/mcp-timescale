@@ -23,6 +23,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/giantswarm/mcp-toolkit/httpx"
+	"github.com/stretchr/testify/require"
+
 	oauth "github.com/giantswarm/mcp-oauth"
 	"github.com/giantswarm/mcp-oauth/handler"
 	"github.com/giantswarm/mcp-oauth/providers"
@@ -187,7 +190,9 @@ func newPrivateJWKSServer(t *testing.T, allow bool) (*client.Client, *bytes.Buff
 		c, _ := CallerFromContext(ctx)
 		return mcp.NewToolResultText(c.Email), nil
 	})
-	ts := httptest.NewServer(BuildMCPMux(TransportStreamableHTTP, m, auth))
+	handler, err := BuildMCPMux(TransportStreamableHTTP, m, auth, httpx.OriginPolicy{})
+	require.NoError(t, err)
+	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)
 
 	cli, err := client.NewStreamableHttpClient(ts.URL+"/mcp", transport.WithHTTPHeaders(map[string]string{"Authorization": "Bearer " + token}))
