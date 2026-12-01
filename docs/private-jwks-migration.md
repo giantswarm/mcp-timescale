@@ -19,3 +19,18 @@ Other redirect URIs require HTTPS unless an explicit redirect policy permits HTT
 Removal of these compatibility settings is planned for v0.9.0 or 2027-02-17,
 whichever comes first. Until then, the Helm schema restricts `oauth.allowPrivateURLs`
 to false and neither obsolete environment variable is rendered.
+
+## Moving to `oauth.resourceServer.trustedIssuers`
+
+The automatic allowance covers only the sign-in provider's issuer host, which the deprecated `oauth.trustedAudiences` path validates against. A `trustedIssuers` entry gets no such allowance: when its JWKS host resolves to a private address, list that host in the entry, or the forwarded tokens are refused with 401.
+
+```yaml
+oauth:
+  resourceServer:
+    trustedIssuers:
+      - issuer: https://dex.example.internal
+        jwksURI: https://dex.example.internal/keys
+        audiences: [mcp-timescale]
+        openIDProvider: true
+        allowPrivateIPJWKSHosts: [dex.example.internal]
+```
