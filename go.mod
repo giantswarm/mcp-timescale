@@ -6,7 +6,7 @@ require (
 	github.com/giantswarm/go-selfupdate v1.7.7
 	github.com/giantswarm/mcp-oauth v1.27.0
 	github.com/giantswarm/mcp-toolkit v0.17.1
-	github.com/giantswarm/mcp-toolkit/telemetry v0.1.1
+	github.com/giantswarm/mcp-toolkit/telemetry v0.2.0
 	github.com/giantswarm/selfupdate-cosign v0.3.30
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/jackc/pgx/v5 v5.13.0
@@ -124,7 +124,7 @@ require (
 	go.opentelemetry.io/otel/log v1.48.0 // indirect
 	go.opentelemetry.io/otel/metric v1.48.0 // indirect
 	go.opentelemetry.io/otel/sdk v1.48.0 // indirect
-	go.opentelemetry.io/otel/sdk/log v1.47.0 // indirect
+	go.opentelemetry.io/otel/sdk/log v1.48.0 // indirect
 	go.opentelemetry.io/otel/sdk/metric v1.48.0 // indirect
 	go.opentelemetry.io/otel/trace v1.48.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.1 // indirect
