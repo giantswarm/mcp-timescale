@@ -88,6 +88,10 @@ func newHarness(t *testing.T, deps Deps, validate bool) *harness {
 
 func (h *harness) call(ctx context.Context, name string, args map[string]any) (string, bool) {
 	h.t.Helper()
+	// A typed nil map in CallToolParams.Arguments is JSON null. Tools expect an object.
+	if args == nil {
+		args = map[string]any{}
+	}
 	res, err := h.cli.CallTool(ctx, mcp.CallToolRequest{Params: mcp.CallToolParams{Name: name, Arguments: args}})
 	if err != nil {
 		h.t.Fatalf("CallTool(%s): %v", name, err)
