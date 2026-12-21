@@ -9,7 +9,7 @@ Read-only MCP server for TimescaleDB and PostgreSQL databases, acting on the cal
 
 ## Maintainers
 
-| Name | Email | Url |
+| Name | Email | URL |
 | ---- | ------ | --- |
 | Giant Swarm |  | <https://giantswarm.io> |
 
