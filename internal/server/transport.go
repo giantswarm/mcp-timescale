@@ -5,6 +5,7 @@ import (
 
 	"github.com/giantswarm/mcp-oauth/handler"
 	"github.com/giantswarm/mcp-toolkit/httpx"
+	"github.com/giantswarm/mcp-toolkit/telemetry/tracing"
 	mcpsrv "github.com/mark3labs/mcp-go/server"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
@@ -77,7 +78,7 @@ func BuildMCPMux(transport string, mcp *mcpsrv.MCPServer, auth *Auth, origins ht
 		mux.Handle("/message", protected)
 	}
 
-	return otelhttp.NewHandler(http.MaxBytesHandler(mux, MaxBodyBytes), "mcp",
+	return tracing.HTTPHandler(http.MaxBytesHandler(mux, MaxBodyBytes), "mcp",
 		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
 			return r.Method + " " + r.URL.Path
 		}),

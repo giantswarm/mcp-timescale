@@ -9,6 +9,10 @@ import (
 	"github.com/giantswarm/mcp-toolkit/httpx"
 	mcpsrv "github.com/mark3labs/mcp-go/server"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 func mustBuildMCPMux(t *testing.T, auth *Auth, origins httpx.OriginPolicy) http.Handler {
@@ -138,4 +142,20 @@ func TestMCPTrustedOrigins(t *testing.T) {
 func TestMCPRefusesInvalidOriginPolicy(t *testing.T) {
 	_, err := BuildMCPMux(TransportStreamableHTTP, mcpsrv.NewMCPServer("test", "0"), nil, httpx.OriginPolicy{TrustedOrigins: []string{"portal.example.test"}})
 	require.Error(t, err)
+}
+
+func TestSignInCallbackSpanHidesTheCodeAndState(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(provider)
+	t.Cleanup(func() { otel.SetTracerProvider(previous) })
+
+	req := httptest.NewRequest(http.MethodGet, "/oauth/callback?code=one-time-code&state=sealed-state&iss=dex", nil)
+	mustBuildMCPMux(t, nil, httpx.OriginPolicy{}).ServeHTTP(httptest.NewRecorder(), req)
+
+	spans := exporter.GetSpans()
+	require.Len(t, spans, 1)
+	require.Equal(t, "GET /oauth/callback", spans[0].Name)
+	require.Contains(t, spans[0].Attributes, attribute.String("url.query", "code=REDACTED&state=REDACTED&iss=dex"))
 }
