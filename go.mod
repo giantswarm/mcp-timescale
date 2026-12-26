@@ -9,7 +9,7 @@ require (
 	github.com/giantswarm/mcp-toolkit/telemetry v0.3.1
 	github.com/giantswarm/selfupdate-cosign v0.3.31
 	github.com/go-jose/go-jose/v4 v4.1.9
-	github.com/jackc/pgx/v5 v5.14.0
+	github.com/jackc/pgx/v5 v5.14.1
 	github.com/mark3labs/mcp-go v1.10.0
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
